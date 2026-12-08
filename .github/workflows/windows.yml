@@ -14,11 +14,13 @@ jobs:
         with:
           go-version: '1.24'
       - name: Build filmcheck.exe
-        run: go build -ldflags "-s -w" -o filmcheck.exe .
+        run: go build -ldflags "-s -w -H windowsgui" -o filmcheck.exe .
       - name: Version
-        run: .\filmcheck.exe -version
+        shell: bash
+        run: ./filmcheck.exe -version | tee v.txt && grep -q FilmCheck v.txt
       - name: First-run FFmpeg download (the same one users get)
-        run: .\filmcheck.exe -setup
+        shell: bash
+        run: ./filmcheck.exe -setup | cat
       - name: Make test films
         shell: bash
         run: |
@@ -34,12 +36,19 @@ jobs:
           grep -q "Wrong language" scan.txt
           grep -q "Cut off" scan.txt
           echo "Windows scan found the planted problems."
-      - name: Start the app window and check it answers
+      - name: Open the FilmCheck window and check it works
         shell: pwsh
         run: |
           $p = Start-Process .\filmcheck.exe -PassThru
-          Start-Sleep 5
+          Start-Sleep 10
           (Invoke-WebRequest http://127.0.0.1:47615/api/hello -UseBasicParsing).Content
+          $log = Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log"
+          $log
+          if (-not ($log -match 'window open')) { throw "the FilmCheck window did not open" }
+          # opening it a second time should bring the first window forward, not start another
+          $p2 = Start-Process .\filmcheck.exe -PassThru
+          Start-Sleep 4
+          if (-not $p2.HasExited) { throw "second copy did not hand over to the first" }
           Stop-Process $p.Id
       - uses: actions/upload-artifact@v4
         with:

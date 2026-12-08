@@ -33,13 +33,17 @@ type savedScan struct {
 }
 
 type App struct {
-	mu       sync.Mutex
-	token    string
-	tools    *Tools
-	updater  *Updater
-	restart  func(newExe string)
-	settings Options
-	ignored  map[string]bool
+	mu      sync.Mutex
+	token   string
+	tools   *Tools
+	updater *Updater
+	restart func(newExe string)
+
+	prefill     string
+	prefillSeq  int
+	browserMode bool
+	settings    Options
+	ignored     map[string]bool
 
 	gen      int
 	results  []*Result
@@ -97,12 +101,15 @@ func newApp(tools *Tools) *App {
 	return a
 }
 
-func runGUI(afterUpdate bool) int {
+// runGUI opens FilmCheck's window. The app inside it talks to a small
+// server on this computer only (127.0.0.1), which does the actual work.
+// folder, if given (a folder dragged onto filmcheck.exe), is filled in.
+func runGUI(afterUpdate bool, folder string) int {
 	tools := NewTools()
 	app := newApp(tools)
+	logf("starting version %s (after update: %v)", version, afterUpdate)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
-	logf("starting version %s (after update: %v)", version, afterUpdate)
 	for i := 0; err != nil && afterUpdate && i < 240; i++ {
 		// the previous version is still letting go of the port
 		if i == 0 {
@@ -113,71 +120,46 @@ func runGUI(afterUpdate bool) int {
 	}
 	if err != nil {
 		logf("port %d unavailable: %v", guiPort, err)
-	}
-	if err != nil {
-		// Probably already running: just show it again.
+		// Probably already open: bring that window forward instead.
 		if alreadyRunning(app.token) {
-			u := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", guiPort, app.token)
-			fmt.Println("FilmCheck is already running - opening it in your browser.")
-			openURL(u)
-			time.Sleep(1500 * time.Millisecond)
+			showExisting(app.token, folder)
 			return 0
 		}
 		ln, err = net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			fmt.Println("Could not start:", err)
-			pause()
+			messageBox("FilmCheck", "FilmCheck couldn't start: "+err.Error())
 			return 1
 		}
 	}
 	addr := ln.Addr().(*net.TCPAddr)
 	logf("listening on port %d", addr.Port)
 	u := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", addr.Port, app.token)
+	if folder != "" {
+		app.setPrefill(folder)
+	}
 
 	if !tools.FFReady() {
 		go tools.DownloadFFmpeg()
 	}
 
-	fmt.Println("==============================================================")
-	fmt.Printf("  FilmCheck %s is running\n", version)
-	fmt.Println("==============================================================")
-	fmt.Println()
-	fmt.Println("  It opens in your web browser. If it doesn't, copy this")
-	fmt.Println("  address into your browser:")
-	fmt.Println()
-	fmt.Println("  ", u)
-	fmt.Println()
-	fmt.Println("  Keep this window open while you use FilmCheck.")
-	fmt.Println("  Close this window to quit.")
-	fmt.Println()
-
 	srv := &http.Server{Handler: app.routes(addr.Port)}
 	app.restart = func(newExe string) {
-		// Let go of the port, start the new version, then bow out.
-		// The open browser tab reconnects to the new version by itself.
-		fmt.Println("\n  Installing update - FilmCheck will restart in a new window...")
+		// Let go of the port, start the new version, then close.
 		srv.Close()
 		ln.Close()
 		time.Sleep(300 * time.Millisecond)
 		err := startDetached(newExe, "-after-update")
 		logf("restarting as %s: %v", newExe, err)
 		if err != nil {
-			fmt.Println("  Couldn't restart automatically:", err)
-			fmt.Println("  Please close this window and open filmcheck.exe again.")
-			pause()
+			messageBox("FilmCheck", "The update is installed, but FilmCheck couldn't restart by itself. Please open filmcheck.exe again.")
 		}
 		os.Exit(0)
 	}
-	if afterUpdate {
-		fmt.Printf("  Updated to version %s.\n\n", version)
-	} else {
-		go func() {
-			time.Sleep(300 * time.Millisecond)
-			if err := openURL(u); err != nil {
-				fmt.Println("  (Couldn't open the browser automatically:", err, ")")
-			}
-		}()
-	}
+	go func() {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			logf("server stopped: %v", err)
+		}
+	}()
 	go func() { // check for updates now, then every 6 hours
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -186,12 +168,45 @@ func runGUI(afterUpdate bool) int {
 			time.Sleep(6 * time.Hour)
 		}
 	}()
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		fmt.Println("Server stopped:", err)
-		pause()
-		return 1
+
+	if showWindow(u) {
+		app.stopScan()
+		return 0
 	}
-	return 0
+	// No window available (very old Windows without WebView2): use the browser.
+	app.mu.Lock()
+	app.browserMode = true
+	app.mu.Unlock()
+	fmt.Println("FilmCheck is running at", u)
+	if err := openURL(u); err != nil {
+		messageBox("FilmCheck", "Open this address in your web browser:\n"+u)
+	}
+	select {} // keep serving until "Quit" is clicked in the page
+}
+
+func showExisting(token, folder string) {
+	b, _ := json.Marshal(map[string]string{"Folder": folder})
+	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/show", guiPort), strings.NewReader(string(b)))
+	req.Header.Set("X-Token", token)
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
+func (a *App) setPrefill(folder string) {
+	a.mu.Lock()
+	a.prefill = folder
+	a.prefillSeq++
+	a.mu.Unlock()
+}
+
+func (a *App) stopScan() {
+	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.mu.Unlock()
 }
 
 func alreadyRunning(token string) bool {
@@ -312,6 +327,20 @@ func (a *App) routes(port int) http.Handler {
 		a.mu.Unlock()
 		return "ok", nil
 	})
+	api("/api/show", func(r *http.Request) (any, error) {
+		var req struct{ Folder string }
+		json.NewDecoder(r.Body).Decode(&req)
+		if req.Folder != "" {
+			a.setPrefill(req.Folder)
+		}
+		bringToFront()
+		return "ok", nil
+	})
+	api("/api/quit", func(r *http.Request) (any, error) {
+		a.stopScan()
+		go func() { time.Sleep(300 * time.Millisecond); os.Exit(0) }()
+		return "ok", nil
+	})
 	api("/api/update", func(r *http.Request) (any, error) {
 		var req struct{ What string }
 		json.NewDecoder(r.Body).Decode(&req)
@@ -372,24 +401,27 @@ func (a *App) apiState(r *http.Request) (any, error) {
 		elapsed = time.Since(a.started).Seconds()
 	}
 	return map[string]any{
-		"version":  version,
-		"update":   a.updater.State(),
-		"ffmpeg":   ff,
-		"whisper":  wh,
-		"settings": a.settings,
-		"ignored":  a.ignored,
-		"running":  a.running,
-		"progress": a.prog,
-		"elapsed":  elapsed,
-		"folder":   a.folder,
-		"finished": a.finished,
-		"report":   a.report,
-		"error":    a.errMsg,
-		"notices":  a.notices,
-		"gen":      a.gen,
-		"reset":    reset,
-		"results":  a.results[since:],
-		"count":    len(a.results),
+		"version":     version,
+		"update":      a.updater.State(),
+		"prefill":     a.prefill,
+		"prefillSeq":  a.prefillSeq,
+		"browserMode": a.browserMode,
+		"ffmpeg":      ff,
+		"whisper":     wh,
+		"settings":    a.settings,
+		"ignored":     a.ignored,
+		"running":     a.running,
+		"progress":    a.prog,
+		"elapsed":     elapsed,
+		"folder":      a.folder,
+		"finished":    a.finished,
+		"report":      a.report,
+		"error":       a.errMsg,
+		"notices":     a.notices,
+		"gen":         a.gen,
+		"reset":       reset,
+		"results":     a.results[since:],
+		"count":       len(a.results),
 	}, nil
 }
 

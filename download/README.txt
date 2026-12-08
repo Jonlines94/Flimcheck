@@ -6,12 +6,12 @@ HOW TO USE
 1. Double-click filmcheck.exe.
    (If Windows shows "Windows protected your PC", click "More info" and
    then "Run anyway". It appears because the program is new and unsigned.)
-2. A small black window opens, and FilmCheck opens in your web browser.
-   Keep the black window open while you use it; close it to quit.
+2. FilmCheck opens in its own window. Close the window to quit.
 3. The first time only, it downloads the free FFmpeg video tools
    (about 180 MB). Wait for the blue bar to finish.
-4. Click Browse... and pick your films folder, or paste a network path
-   like \\NAS\Movies or Z:\Films.
+4. Click "Choose folder..." and pick your films folder. You can also
+   type or paste a path like \\NAS\Movies or Z:\Films, or drag a folder
+   onto filmcheck.exe.
 5. Click Start scan. Results appear as it goes. On a large NAS library
    the first scan can take a while (roughly 5-20 seconds per film).
    You can stop and use your PC as normal.

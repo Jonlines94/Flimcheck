@@ -20,7 +20,7 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=..."
-var version = "2.1.1"
+var version = "2.2.0"
 
 func pause() {
 	fmt.Print("\nPress Enter to close...")
@@ -31,10 +31,16 @@ func main() {
 	platformInit()
 	cleanupOldVersion()
 	if len(os.Args) == 1 {
-		os.Exit(runGUI(false))
+		os.Exit(runGUI(false, ""))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "-after-update" {
-		os.Exit(runGUI(true))
+		os.Exit(runGUI(true, ""))
+	}
+	if len(os.Args) == 2 && !strings.HasPrefix(os.Args[1], "-") {
+		// a folder dragged onto filmcheck.exe: open the window with it filled in
+		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
+			os.Exit(runGUI(false, os.Args[1]))
+		}
 	}
 	if len(os.Args) == 2 && (os.Args[1] == "-update" || os.Args[1] == "--update") {
 		os.Exit(runCLIUpdate())
@@ -60,8 +66,8 @@ func runCLI() int {
 	flag.Bool("update", false, "check for a newer version and install it")
 	showVer := flag.Bool("version", false, "print version")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "FilmCheck %s\n\nDouble-click filmcheck.exe for the easy window, or:\n\n", version)
-		fmt.Fprintf(os.Stderr, "  filmcheck.exe [options] <folder>\n  e.g. filmcheck.exe \\\\NAS\\Movies\n\nOptions:\n")
+		fmt.Fprintf(os.Stderr, "FilmCheck %s\n\nDouble-click filmcheck.exe to open it, or scan from the command line:\n\n", version)
+		fmt.Fprintf(os.Stderr, "  filmcheck.exe [options] <folder>\n  e.g. filmcheck.exe -lang eng \\\\NAS\\Movies\n\nOptions:\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

@@ -8,9 +8,9 @@ Finds films on your NAS (or any folder) that are **in the wrong language**, are 
 
 Then double-click it. If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway** (it appears because the program is new and unsigned).
 
-FilmCheck opens in your web browser. The first time, it downloads the free FFmpeg video tools it needs (about 180 MB, one time only). Then:
+FilmCheck opens in its own window. The first time, it downloads the free FFmpeg video tools it needs (about 180 MB, one time only). Then:
 
-1. Click **Browse…** and pick your films folder, or paste a path like `\\NAS\Movies`.
+1. Click **Choose folder…** and pick your films folder, type or paste a path like `\\NAS\Movies`, or drag a folder onto `filmcheck.exe`.
 2. Click **Start scan**.
 3. Click the coloured boxes to see films in the wrong language, with missing content, or in poor quality. Each film has **Play**, **Show in folder** and **Mark as OK** buttons.
 
@@ -25,7 +25,7 @@ See [download/README.txt](download/README.txt) for details of every check.
 Needs [Go](https://go.dev) 1.24 or newer:
 
 ```
-go build -ldflags "-s -w" -o filmcheck.exe .
+go build -ldflags "-s -w -H windowsgui" -o filmcheck.exe .
 ```
 
 (From Linux or Mac, prefix with `GOOS=windows GOARCH=amd64`.) Every push is built and tested on Windows by GitHub Actions.

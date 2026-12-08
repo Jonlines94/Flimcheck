@@ -87,16 +87,17 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 <main>
   <div id="updBanner" class="banner info hidden"></div>
   <div id="ffBanner" class="banner info hidden"></div>
-  <div id="disconnected" class="banner err hidden"><b>FilmCheck has closed.</b> Double-click filmcheck.exe to start it again.</div>
+  <div id="disconnected" class="banner err hidden"><b>FilmCheck has stopped.</b> Close this window and open filmcheck.exe again.</div>
 
   <section id="setup">
     <div class="card">
-      <h2><span class="step">1</span> Where are your films?</h2>
+      <h2><span class="step">1</span> Which folder should I check?</h2>
       <div class="row">
-        <input type="text" id="folder" placeholder="e.g. \\NAS\Movies  or  Z:\Films" spellcheck="false">
-        <button id="browse">Browse…</button>
+        <input type="text" id="folder" placeholder="Click “Choose folder…”, or type a path like \\NAS\Movies or Z:\Films" spellcheck="false">
+        <button class="primary" id="browse">Choose folder…</button>
       </div>
-      <div class="hint">Network drive not showing in Browse? Type or paste its path, like <b>\\NAS\Movies</b> (from the address bar in File Explorer).</div>
+      <div class="hint">Everything inside this folder is checked, including sub-folders. Your NAS is under <b>Network</b> or <b>This PC</b> in the chooser, or type its path (copy it from File Explorer's address bar). You can also drag a folder onto filmcheck.exe.</div>
+      <div id="recent" class="row hidden" style="margin-top:10px;gap:6px"></div>
     </div>
 
     <div class="card">
@@ -186,7 +187,7 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
   </section>
 </main>
 <footer style="max-width:1180px;margin:0 auto;padding:0 24px 30px;color:var(--mute);font-size:13px;display:flex;gap:12px;align-items:center">
-  <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span>
+  <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span><span style="flex:1"></span><button class="small hidden" id="quit">Quit FilmCheck</button>
 </footer>
 <div class="toast" id="toast"></div>
 
@@ -196,7 +197,14 @@ const $ = id => document.getElementById(id);
 const LANGS = [["eng","English"],["fre","French"],["ger","German"],["spa","Spanish"],["ita","Italian"],["por","Portuguese"],["dut","Dutch"],["swe","Swedish"],["nor","Norwegian"],["dan","Danish"],["fin","Finnish"],["pol","Polish"],["cze","Czech"],["hun","Hungarian"],["gre","Greek"],["tur","Turkish"],["rus","Russian"],["ukr","Ukrainian"],["ara","Arabic"],["heb","Hebrew"],["hin","Hindi"],["tam","Tamil"],["tel","Telugu"],["jpn","Japanese"],["kor","Korean"],["chi","Chinese"],["tha","Thai"],["vie","Vietnamese"]];
 for (const [c,n] of LANGS) { const o=document.createElement('option'); o.value=c; o.textContent=n; $('lang').appendChild(o); }
 
-let pageVersion=null, dismissedUpd=null;
+let pageVersion=null, dismissedUpd=null, seenPrefill=0;
+function recentList(){ try { return JSON.parse(localStorage.getItem('recent')||'[]'); } catch(e){ return []; } }
+function rememberFolder(f){ if(!f) return; let r=recentList().filter(x=>x.toLowerCase()!==f.toLowerCase()); r.unshift(f); r=r.slice(0,5); try{ localStorage.setItem('recent', JSON.stringify(r)); }catch(e){} showRecent(); }
+function showRecent(){
+  const r = recentList().filter(f => f !== $('folder').value.trim()), box = $('recent');
+  box.classList.toggle('hidden', !r.length);
+  box.innerHTML = r.length ? '<span class="hint" style="margin:0">Recent:</span>' + r.map(f=>`<button class="small" data-f="${esc(f)}">${esc(f)}</button>`).join('') : '';
+}
 let gen=-1, results=[], ignored={}, running=false, settingsLoaded=false, filterCat=null, shown=200, lastState=null, fails=0;
 
 async function api(path, body) {
@@ -227,6 +235,9 @@ let saveTimer;
 function saveSettings(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>api('/api/settings', readOptions()).catch(()=>{}), 400); }
 document.querySelectorAll('#setup input, #setup select').forEach(el => el.addEventListener('change', saveSettings));
 
+$('recent').addEventListener('click', e => { const b=e.target.closest('button[data-f]'); if(!b) return; $('folder').value=b.dataset.f; saveSettings(); showRecent(); });
+$('folder').addEventListener('input', showRecent);
+$('quit').onclick = () => api('/api/quit', {}).then(()=>{ document.body.innerHTML='<p style="padding:40px;font-family:sans-serif">FilmCheck has closed. You can close this tab.</p>'; });
 $('browse').onclick = async () => {
   $('browse').disabled = true;
   try { const r = await api('/api/pick', {Start: $('folder').value}); if (r.folder) { $('folder').value = r.folder; saveSettings(); } }
@@ -237,7 +248,7 @@ $('start').onclick = async () => {
   const o = readOptions();
   if (!o.folder) { toast('Choose the folder your films are in first'); $('folder').focus(); return; }
   $('start').disabled = true; $('errorBox').classList.add('hidden');
-  try { await api('/api/scan', o); filterCat=null; shown=200; poll(); }
+  try { await api('/api/scan', o); rememberFolder(o.folder); filterCat=null; shown=200; poll(); }
   catch(e){ showError(e.message); }
   $('start').disabled = false;
 };
@@ -392,7 +403,9 @@ async function poll(){
   if (pageVersion && st.version !== pageVersion) { location.reload(); return; }
   pageVersion = st.version;
   updateUpd(st.update, st.version);
-  if (!settingsLoaded) { applySettings(st.settings||{}); settingsLoaded=true; }
+  if (!settingsLoaded) { applySettings(st.settings||{}); settingsLoaded=true; showRecent(); }
+  if (st.prefillSeq && st.prefillSeq !== seenPrefill) { seenPrefill = st.prefillSeq; $('folder').value = st.prefill; saveSettings(); showRecent(); }
+  $('quit').classList.toggle('hidden', !st.browserMode);
   if (st.reset) { results = []; gen = st.gen; }
   results = results.concat(st.results||[]);
   ignored = st.ignored || {};

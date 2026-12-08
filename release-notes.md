@@ -1,3 +1,5 @@
-- New: FilmCheck can now update itself. When a new version is out you'll see an "Install update" button.
+- FilmCheck is now a standalone program with its own window - no web browser needed.
+- Choose the folder to check with the new "Choose folder…" button, type or paste a path such as \\NAS\Movies, or drag a folder onto filmcheck.exe. Recent folders are remembered.
+- FilmCheck can now update itself: when a new version is out you'll see an "Install update" button.
+- Opening FilmCheck a second time brings the existing window to the front.
 - Faster give-up when there's no internet, so scans aren't held up.
-- Keeps a small log file to help diagnose problems.

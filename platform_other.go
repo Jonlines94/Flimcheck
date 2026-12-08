@@ -44,3 +44,9 @@ func startDetached(exe string, args ...string) error {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Start()
 }
+
+func showWindow(url string) bool { return false }
+func bringToFront()              {}
+func messageBox(title, text string) {
+	fmt.Println(title + ": " + text)
+}

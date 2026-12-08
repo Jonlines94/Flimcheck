@@ -40,7 +40,7 @@ jobs:
           fi
       - name: Build
         if: steps.v.outputs.publish == 'yes'
-        run: go build -ldflags "-s -w -X main.version=${{ steps.v.outputs.version }}" -o filmcheck.exe .
+        run: go build -ldflags "-s -w -H windowsgui -X main.version=${{ steps.v.outputs.version }}" -o filmcheck.exe .
       - name: Check the version is stamped in
         if: steps.v.outputs.publish == 'yes'
         shell: bash
@@ -74,7 +74,7 @@ jobs:
       - name: Build an old version
         run: |
           mkdir app
-          go build -o app\filmcheck.exe -ldflags "-X main.version=0.0.1" .
+          go build -o app\filmcheck.exe -ldflags "-H windowsgui -X main.version=0.0.1" .
       - name: Update from inside the app
         shell: pwsh
         run: |
@@ -101,7 +101,7 @@ jobs:
             throw "app did not come back as version $want"
           }
           "---- log"; Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log"
-          & .\app\filmcheck.exe -version
+          & .\app\filmcheck.exe -version | Out-String
           Start-Sleep 3
           if (Test-Path .\app\filmcheck.old.exe) { throw "old version was not cleaned up" }
           "In-app update to $want worked."
