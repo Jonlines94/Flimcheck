@@ -30,8 +30,18 @@ for ($i = 0; $i -lt 30 -and -not $dlg; $i++) {
     (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Browse For Folder')))
 }
 Check ($dlg -ne $null) "folder chooser appeared"
-$edit = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants,
-  (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)))
+$edit = $null
+for ($i = 0; $i -lt 10 -and -not $edit; $i++) {
+  $edit = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants,
+    (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)))
+  if (-not $edit) { Start-Sleep 1 }
+}
+if (-not $edit) {
+  "The chooser contains:"
+  $all = $dlg.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+  foreach ($e in $all) { "    $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' class=$($e.Current.ClassName)" }
+}
+Check ($edit -ne $null) "folder chooser has a box to type a path"
 $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Library)
 $okBtn = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition(
   (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)),
