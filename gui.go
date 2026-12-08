@@ -1,0 +1,413 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web/index.html
+var indexHTML []byte
+
+const guiPort = 47615
+
+type savedScan struct {
+	Folder   string    `json:"folder"`
+	Finished time.Time `json:"finished"`
+	Stopped  bool      `json:"stopped"`
+	Options  Options   `json:"options"`
+	Results  []*Result `json:"results"`
+	Report   string    `json:"report"`
+	CSV      string    `json:"csv"`
+}
+
+type App struct {
+	mu       sync.Mutex
+	token    string
+	tools    *Tools
+	settings Options
+	ignored  map[string]bool
+
+	gen      int
+	results  []*Result
+	prog     Progress
+	running  bool
+	cancel   context.CancelFunc
+	notices  []string
+	started  time.Time
+	finished time.Time
+	folder   string
+	report   string
+	csv      string
+	errMsg   string
+}
+
+func dataPath(name string) string { return filepath.Join(appDataDir(), name) }
+
+func loadJSON(name string, v any) bool {
+	b, err := os.ReadFile(dataPath(name))
+	return err == nil && json.Unmarshal(b, v) == nil
+}
+
+func saveJSON(name string, v any) {
+	os.MkdirAll(appDataDir(), 0755)
+	if b, err := json.MarshalIndent(v, "", " "); err == nil {
+		tmp := dataPath(name + ".tmp")
+		if os.WriteFile(tmp, b, 0644) == nil {
+			os.Rename(tmp, dataPath(name))
+		}
+	}
+}
+
+func newApp(tools *Tools) *App {
+	a := &App{tools: tools, settings: defaultOptions(), ignored: map[string]bool{}}
+	loadJSON("settings.json", &a.settings)
+	loadJSON("ignored.json", &a.ignored)
+	var tok struct{ Token string }
+	if loadJSON("session.json", &tok) && len(tok.Token) == 32 {
+		a.token = tok.Token
+	} else {
+		b := make([]byte, 16)
+		rand.Read(b)
+		a.token = hex.EncodeToString(b)
+		saveJSON("session.json", map[string]string{"Token": a.token})
+	}
+	var last savedScan
+	if loadJSON("last-scan.json", &last) {
+		a.results, a.folder, a.finished = last.Results, last.Folder, last.Finished
+		a.report, a.csv = last.Report, last.CSV
+		a.prog = Progress{Phase: "done", Done: len(last.Results), Total: len(last.Results)}
+		if last.Stopped {
+			a.prog.Phase = "stopped"
+		}
+	}
+	return a
+}
+
+func runGUI() int {
+	tools := NewTools()
+	app := newApp(tools)
+
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
+	if err != nil {
+		// Probably already running: just show it again.
+		if alreadyRunning(app.token) {
+			u := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", guiPort, app.token)
+			fmt.Println("FilmCheck is already running - opening it in your browser.")
+			openURL(u)
+			time.Sleep(1500 * time.Millisecond)
+			return 0
+		}
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			fmt.Println("Could not start:", err)
+			pause()
+			return 1
+		}
+	}
+	addr := ln.Addr().(*net.TCPAddr)
+	u := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", addr.Port, app.token)
+
+	if !tools.FFReady() {
+		go tools.DownloadFFmpeg()
+	}
+
+	fmt.Println("==============================================================")
+	fmt.Printf("  FilmCheck %s is running\n", version)
+	fmt.Println("==============================================================")
+	fmt.Println()
+	fmt.Println("  It opens in your web browser. If it doesn't, copy this")
+	fmt.Println("  address into your browser:")
+	fmt.Println()
+	fmt.Println("  ", u)
+	fmt.Println()
+	fmt.Println("  Keep this window open while you use FilmCheck.")
+	fmt.Println("  Close this window to quit.")
+	fmt.Println()
+
+	srv := &http.Server{Handler: app.routes(addr.Port)}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		if err := openURL(u); err != nil {
+			fmt.Println("  (Couldn't open the browser automatically:", err, ")")
+		}
+	}()
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+		fmt.Println("Server stopped:", err)
+		pause()
+		return 1
+	}
+	return 0
+}
+
+func alreadyRunning(token string) bool {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/hello", guiPort))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 100))
+	return strings.HasPrefix(string(b), "filmcheck")
+}
+
+func (a *App) routes(port int) http.Handler {
+	mux := http.NewServeMux()
+	okHosts := map[string]bool{fmt.Sprintf("127.0.0.1:%d", port): true, fmt.Sprintf("localhost:%d", port): true}
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(indexHTML)
+	})
+	mux.HandleFunc("/api/hello", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "filmcheck") })
+
+	api := func(path string, h func(r *http.Request) (any, error)) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			// Only this page may use the API: blocks other websites and DNS-rebinding tricks.
+			if !okHosts[r.Host] || r.Header.Get("X-Token") != a.token {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if r.Method != http.MethodPost && path != "/api/state" {
+				http.Error(w, "POST only", http.StatusMethodNotAllowed)
+				return
+			}
+			v, err := h(r)
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			if err != nil {
+				w.WriteHeader(400)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+			json.NewEncoder(w).Encode(v)
+		})
+	}
+
+	api("/api/state", a.apiState)
+	api("/api/scan", a.apiScan)
+	api("/api/stop", func(r *http.Request) (any, error) {
+		a.mu.Lock()
+		if a.cancel != nil {
+			a.cancel()
+		}
+		a.mu.Unlock()
+		return "ok", nil
+	})
+	api("/api/settings", func(r *http.Request) (any, error) {
+		var o Options
+		if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		a.settings = o
+		saveJSON("settings.json", o)
+		a.mu.Unlock()
+		return "ok", nil
+	})
+	api("/api/pick", func(r *http.Request) (any, error) {
+		var req struct{ Start string }
+		json.NewDecoder(r.Body).Decode(&req)
+		p, err := pickFolder(req.Start)
+		return map[string]string{"folder": p}, err
+	})
+	api("/api/open", func(r *http.Request) (any, error) {
+		var req struct{ Path, How string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		switch req.Path {
+		case ":report":
+			req.Path = a.report
+		case ":csv":
+			req.Path = a.csv
+		}
+		a.mu.Unlock()
+		if req.Path == "" {
+			return nil, fmt.Errorf("nothing to open yet")
+		}
+		if _, err := os.Stat(req.Path); err != nil {
+			return nil, fmt.Errorf("can't find it any more - was it moved or deleted?")
+		}
+		if req.How == "reveal" {
+			return "ok", revealFile(req.Path)
+		}
+		return "ok", openFile(req.Path)
+	})
+	api("/api/ignore", func(r *http.Request) (any, error) {
+		var req struct {
+			Path    string
+			Ignored bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		if req.Ignored {
+			a.ignored[req.Path] = true
+		} else {
+			delete(a.ignored, req.Path)
+		}
+		saveJSON("ignored.json", a.ignored)
+		a.mu.Unlock()
+		return "ok", nil
+	})
+	api("/api/setup", func(r *http.Request) (any, error) {
+		var req struct{ What string }
+		json.NewDecoder(r.Body).Decode(&req)
+		switch req.What {
+		case "ffmpeg":
+			go a.tools.DownloadFFmpeg()
+		case "whisper":
+			go a.tools.DownloadWhisper()
+		case "recheck":
+			a.tools.Refresh()
+		}
+		return "ok", nil
+	})
+	return mux
+}
+
+func (a *App) apiState(r *http.Request) (any, error) {
+	since := 0
+	gen := -1
+	fmt.Sscanf(r.URL.Query().Get("since"), "%d", &since)
+	fmt.Sscanf(r.URL.Query().Get("gen"), "%d", &gen)
+	ff, wh := a.tools.Status()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	reset := gen != a.gen || since > len(a.results) || since < 0
+	if reset {
+		since = 0
+	}
+	elapsed := 0.0
+	if !a.started.IsZero() && a.running {
+		elapsed = time.Since(a.started).Seconds()
+	}
+	return map[string]any{
+		"version":  version,
+		"ffmpeg":   ff,
+		"whisper":  wh,
+		"settings": a.settings,
+		"ignored":  a.ignored,
+		"running":  a.running,
+		"progress": a.prog,
+		"elapsed":  elapsed,
+		"folder":   a.folder,
+		"finished": a.finished,
+		"report":   a.report,
+		"error":    a.errMsg,
+		"notices":  a.notices,
+		"gen":      a.gen,
+		"reset":    reset,
+		"results":  a.results[since:],
+		"count":    len(a.results),
+	}, nil
+}
+
+func (a *App) apiScan(r *http.Request) (any, error) {
+	var o Options
+	if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
+		return nil, err
+	}
+	o.normalise()
+	if o.Folder == "" {
+		return nil, fmt.Errorf("choose the folder your films are in first")
+	}
+	if st, err := os.Stat(o.Folder); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("can't open %q - check the path, and that the NAS is switched on and connected", o.Folder)
+	}
+	if !a.tools.FFReady() {
+		return nil, fmt.Errorf("still getting the video tools ready - wait for the download to finish")
+	}
+	if o.Listen && !a.tools.WhisperReady() {
+		return nil, fmt.Errorf("the language listener isn't downloaded yet - click 'Download' next to it, or untick it")
+	}
+	a.mu.Lock()
+	if a.running {
+		a.mu.Unlock()
+		return nil, fmt.Errorf("a scan is already running")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	a.running = true
+	a.gen++
+	a.results = nil
+	a.notices = nil
+	a.errMsg = ""
+	a.report, a.csv = "", ""
+	a.folder = o.Folder
+	a.started = time.Now()
+	a.prog = Progress{Phase: "listing"}
+	saved := o
+	saved.Folder = o.Folder
+	a.settings = saved
+	saveJSON("settings.json", saved)
+	a.mu.Unlock()
+
+	go func() {
+		var lookup *RuntimeLookup
+		if o.CheckRuntime {
+			lookup = NewRuntimeLookup(o.TMDbKey)
+			lookup.OnNotice = func(s string) { a.mu.Lock(); a.notices = append(a.notices, s); a.mu.Unlock() }
+		}
+		sc := &Scanner{opt: o, tools: a.tools, lookup: lookup}
+		sc.OnResult = func(res *Result) { a.mu.Lock(); a.results = append(a.results, res); a.mu.Unlock() }
+		sc.OnProg = func(p Progress) { a.mu.Lock(); a.prog = p; a.mu.Unlock() }
+		lastSave := time.Now()
+		go func() { // save the cache now and then, so a crash doesn't lose lookups
+			for ctx.Err() == nil {
+				time.Sleep(30 * time.Second)
+				if lookup != nil && time.Since(lastSave) > 25*time.Second {
+					lookup.Save()
+				}
+			}
+		}()
+		err := sc.Run(ctx)
+		if lookup != nil {
+			lookup.Save()
+		}
+		a.mu.Lock()
+		if err != nil {
+			a.errMsg = err.Error()
+		}
+		results := append([]*Result(nil), a.results...)
+		stopped := ctx.Err() != nil
+		ignored := map[string]bool{}
+		for k, v := range a.ignored {
+			ignored[k] = v
+		}
+		a.mu.Unlock()
+
+		html, csvp, rerr := writeReports(o, results, ignored, stopped)
+		a.mu.Lock()
+		a.running = false
+		a.finished = time.Now()
+		a.report, a.csv = html, csvp
+		if rerr != nil {
+			a.notices = append(a.notices, "Couldn't save the report: "+rerr.Error())
+		}
+		saveJSON("last-scan.json", savedScan{Folder: o.Folder, Finished: a.finished, Stopped: stopped,
+			Options: o, Results: results, Report: html, CSV: csvp})
+		a.mu.Unlock()
+		cancel()
+	}()
+	return "ok", nil
+}

@@ -1,0 +1,48 @@
+name: Build and test on Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Build filmcheck.exe
+        run: go build -ldflags "-s -w" -o filmcheck.exe .
+      - name: Version
+        run: .\filmcheck.exe -version
+      - name: First-run FFmpeg download (the same one users get)
+        run: .\filmcheck.exe -setup
+      - name: Make test films
+        shell: bash
+        run: |
+          FF="$LOCALAPPDATA/FilmCheck/tools/ffmpeg.exe"
+          mkdir -p "lib/Good Film (2010)" "lib/French Film (2012)" "lib/Cut Off (2018)"
+          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset ultrafast -b:v 2500k -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=eng "lib/Good Film (2010)/Good Film (2010).mkv"
+          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset ultrafast -b:v 2500k -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=fre "lib/French Film (2012)/French Film (2012).mkv"
+          head -c 40000000 "lib/Good Film (2010)/Good Film (2010).mkv" > "lib/Cut Off (2018)/Cut Off (2018).mkv"
+      - name: Scan the test films
+        shell: bash
+        run: |
+          ./filmcheck.exe -runtime=false -min-minutes 1 -out report lib | tee scan.txt || true
+          grep -q "Wrong language" scan.txt
+          grep -q "Cut off" scan.txt
+          echo "Windows scan found the planted problems."
+      - name: Start the app window and check it answers
+        shell: pwsh
+        run: |
+          $p = Start-Process .\filmcheck.exe -PassThru
+          Start-Sleep 5
+          (Invoke-WebRequest http://127.0.0.1:47615/api/hello -UseBasicParsing).Content
+          Stop-Process $p.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filmcheck-windows
+          path: |
+            filmcheck.exe
+            download/README.txt

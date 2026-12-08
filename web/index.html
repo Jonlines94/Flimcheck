@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FilmCheck</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#fff;--ink:#1b1e23;--mute:#667085;--line:#e4e7ec;--soft:#f0f2f5;
+  --accent:#2f5bd3;--accent-ink:#fff;--red:#c4372b;--red-bg:#fdecea;--amber:#a86a0c;--amber-bg:#fdf3dc;
+  --green:#2c7a4b;--green-bg:#e3f3ea;--radius:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.45}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+header .in{max-width:1180px;margin:0 auto;padding:16px 24px;display:flex;align-items:baseline;gap:14px}
+header h1{font-size:22px;margin:0;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute)}
+main{max-width:1180px;margin:0 auto;padding:22px 24px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;margin-bottom:16px}
+.card h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+.step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+input[type=text],input[type=password],input[type=number],select{font:inherit;padding:9px 12px;border:1px solid #cfd4dc;border-radius:8px;background:#fff;color:var(--ink)}
+input[type=text]:focus,select:focus{outline:2px solid #c7d4f5;border-color:var(--accent)}
+#folder{flex:1;min-width:280px}
+button{font:inherit;border:1px solid #cfd4dc;background:#fff;color:var(--ink);padding:9px 16px;border-radius:8px;cursor:pointer}
+button:hover{background:var(--soft)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.primary:hover{filter:brightness(1.07)}
+button.big{font-size:17px;padding:12px 28px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.small{padding:5px 10px;font-size:13px}
+.hint{color:var(--mute);font-size:13px;margin-top:8px}
+.checks{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.check{border:1px solid var(--line);border-radius:10px;padding:14px}
+.check>label{font-weight:600;display:flex;gap:8px;align-items:center}
+.check .sub{margin:10px 0 0 26px;display:grid;gap:8px;font-size:14px}
+.check .sub label{display:flex;gap:8px;align-items:flex-start}
+.check .desc{color:var(--mute);font-size:13px;margin:4px 0 0 26px}
+input[type=checkbox]{width:17px;height:17px;margin:2px 0 0;accent-color:var(--accent);flex:none}
+details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
+.adv{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 24px;margin-top:12px;font-size:14px}
+.adv label{display:flex;gap:8px;align-items:center}
+.banner{border-radius:var(--radius);padding:14px 18px;margin-bottom:16px;display:flex;gap:14px;align-items:center}
+.banner.info{background:#e8effd;border:1px solid #c7d4f5}
+.banner.err{background:var(--red-bg);border:1px solid #f3c2bc}
+.banner.warn{background:var(--amber-bg);border:1px solid #f1d9a6}
+.bar{height:10px;background:var(--soft);border-radius:99px;overflow:hidden;flex:1;min-width:120px}
+.bar>div{height:100%;background:var(--accent);width:0;transition:width .3s}
+.pill{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.pill.ok{background:var(--green-bg);color:var(--green)}
+.pill.err{background:var(--red-bg);color:var(--red)}
+#progress .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:10px}
+#progress .cur{color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.tile{background:var(--card);border:2px solid var(--line);border-radius:var(--radius);padding:14px 16px;cursor:pointer;text-align:left}
+.tile:hover{border-color:#cfd4dc;background:var(--card)}
+.tile.on{border-color:var(--accent);box-shadow:0 0 0 3px #e1e9fb}
+.tile b{display:block;font-size:30px;line-height:1.1}
+.tile span{color:var(--mute);font-size:14px}
+.tile.lang b,.tile.missing b{color:var(--red)}.tile.quality b{color:var(--amber)}.tile.good b{color:var(--green)}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+#search{flex:1;min-width:220px}
+.film{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:6px 16px}
+.film.s2{border-left-color:var(--red)}.film.s1{border-left-color:#e0a23a}.film.s0{border-left-color:var(--green)}
+.film.ignored{opacity:.55}
+.film .name{font-weight:600;word-break:break-word}
+.film .where{color:var(--mute);font-size:12px;word-break:break-all}
+.film ul{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:4px}
+.film li{display:flex;gap:8px;align-items:baseline;font-size:14px}
+.chip{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:2px 7px;border-radius:5px;white-space:nowrap}
+.chip.language{background:#ede7fb;color:#5b3cc4}.chip.missing{background:#fde7e4;color:#b42318}.chip.quality{background:#fdf0d5;color:#93590b}
+.sev1{color:#7a5a12}
+.meta{color:var(--mute);font-size:13px;margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+.actions{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
+.empty{text-align:center;color:var(--mute);padding:40px}
+.hidden{display:none!important}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1e23;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.show{opacity:.95}
+@media (max-width:900px){.checks,.tiles{grid-template-columns:1fr 1fr}.adv{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="in"><h1>🎬 FilmCheck</h1><p>Finds films in the wrong language, with missing content or in poor quality</p></div></header>
+<main>
+  <div id="ffBanner" class="banner info hidden"></div>
+  <div id="disconnected" class="banner err hidden"><b>FilmCheck has closed.</b> Double-click filmcheck.exe to start it again.</div>
+
+  <section id="setup">
+    <div class="card">
+      <h2><span class="step">1</span> Where are your films?</h2>
+      <div class="row">
+        <input type="text" id="folder" placeholder="e.g. \\NAS\Movies  or  Z:\Films" spellcheck="false">
+        <button id="browse">Browse…</button>
+      </div>
+      <div class="hint">Network drive not showing in Browse? Type or paste its path, like <b>\\NAS\Movies</b> (from the address bar in File Explorer).</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">2</span> What should I check?</h2>
+      <div class="row" style="margin-bottom:14px">
+        <label for="lang">My films should be in</label>
+        <select id="lang"></select>
+      </div>
+      <div class="checks">
+        <div class="check">
+          <label><input type="checkbox" checked disabled> Wrong language</label>
+          <div class="desc">Uses each film's audio tags and file name.</div>
+          <div class="sub">
+            <label><input type="checkbox" id="listen"> <span>Listen to the audio to be sure <span class="pill" style="margin-right:4px">beta</span><span class="pill" id="whState"></span><br><span class="hint" style="margin:0">Catches wrongly labelled films. Slower; one-time 150&nbsp;MB download.</span></span></label>
+            <div id="whRow" class="hidden"><button class="small" id="whGet">Download listener</button> <span id="whMsg" class="hint"></span></div>
+          </div>
+        </div>
+        <div class="check">
+          <label><input type="checkbox" checked disabled> Missing content</label>
+          <div class="desc">Cut-off files, damaged files, missing parts.</div>
+          <div class="sub">
+            <label><input type="checkbox" id="checkRuntime"> <span>Compare with each film's official running time <span class="hint" style="margin:0">(needs internet)</span></span></label>
+            <label><input type="checkbox" id="checkEndings"> <span>Check the endings play properly <span class="hint" style="margin:0">(reads the last 90&nbsp;s of each film)</span></span></label>
+          </div>
+        </div>
+        <div class="check">
+          <label><input type="checkbox" id="checkQuality"> Poor quality</label>
+          <div class="desc">Low resolution, blocky low-bitrate copies, cinema recordings, poor sound.</div>
+          <div class="sub">
+            <label style="align-items:center">Lowest OK resolution
+              <select id="minRes"><option value="480">SD (DVD)</option><option value="720">720p HD</option><option value="1080">1080p Full HD</option><option value="2160">4K</option></select></label>
+          </div>
+        </div>
+      </div>
+      <details>
+        <summary>More options</summary>
+        <div class="adv">
+          <label><input type="checkbox" id="requireSubs"> Warn when there are no subtitles in my language</label>
+          <label><input type="checkbox" id="deep"> Full check: play every film right through to find glitches <span class="hint" style="margin:0">(very slow)</span></label>
+          <label>Warn about films shorter than <input type="number" id="minMinutes" min="1" max="300" style="width:70px"> minutes</label>
+          <label>Check <input type="number" id="workers" min="1" max="16" style="width:60px"> films at once <span class="hint" style="margin:0">(lower if your NAS struggles)</span></label>
+          <label style="grid-column:1/-1">TMDb API key (optional, for more accurate running times) <input type="password" id="tmdbKey" style="flex:1" autocomplete="off"></label>
+        </div>
+      </details>
+    </div>
+
+    <div class="row" style="margin:6px 0 22px">
+      <button class="primary big" id="start">Start scan</button>
+      <span id="startMsg" class="hint" style="margin:0"></span>
+    </div>
+  </section>
+
+  <div id="errorBox" class="banner err hidden"></div>
+  <div id="notices"></div>
+
+  <section id="progress" class="card hidden">
+    <div class="top">
+      <div><b id="progTitle">Scanning…</b> <span id="progCount" class="hint"></span></div>
+      <button id="stop">Stop</button>
+    </div>
+    <div class="row"><div class="bar"><div id="bar"></div></div><span id="eta" class="hint" style="margin:0"></span></div>
+    <div class="cur" id="progCur"></div>
+  </section>
+
+  <section id="results" class="hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h2 style="margin:0;font-size:18px" id="resTitle">Results</h2>
+      <div class="row">
+        <button id="openReport" class="small">Open report</button>
+        <button id="openCsv" class="small">Open in Excel</button>
+      </div>
+    </div>
+    <div class="tiles">
+      <button class="tile lang" data-f="language"><b id="nLang">0</b><span>Wrong language</span></button>
+      <button class="tile missing" data-f="missing"><b id="nMissing">0</b><span>Missing content</span></button>
+      <button class="tile quality" data-f="quality"><b id="nQuality">0</b><span>Poor quality</span></button>
+      <button class="tile good" data-f="ok"><b id="nOk">0</b><span>All good</span></button>
+    </div>
+    <div class="toolbar">
+      <input type="text" id="search" placeholder="Search films…">
+      <select id="sevFilter"><option value="all">Problems and things to check</option><option value="2">Problems only</option><option value="1">Things to check only</option></select>
+      <label class="hint" style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="showIgnored"> Show films I marked OK</label>
+      <button class="small" id="clearFilter">Show all</button>
+    </div>
+    <div id="list"></div>
+    <div class="row" style="justify-content:center"><button id="more" class="hidden">Show more</button></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const $ = id => document.getElementById(id);
+const LANGS = [["eng","English"],["fre","French"],["ger","German"],["spa","Spanish"],["ita","Italian"],["por","Portuguese"],["dut","Dutch"],["swe","Swedish"],["nor","Norwegian"],["dan","Danish"],["fin","Finnish"],["pol","Polish"],["cze","Czech"],["hun","Hungarian"],["gre","Greek"],["tur","Turkish"],["rus","Russian"],["ukr","Ukrainian"],["ara","Arabic"],["heb","Hebrew"],["hin","Hindi"],["tam","Tamil"],["tel","Telugu"],["jpn","Japanese"],["kor","Korean"],["chi","Chinese"],["tha","Thai"],["vie","Vietnamese"]];
+for (const [c,n] of LANGS) { const o=document.createElement('option'); o.value=c; o.textContent=n; $('lang').appendChild(o); }
+
+let gen=-1, results=[], ignored={}, running=false, settingsLoaded=false, filterCat=null, shown=200, lastState=null, fails=0;
+
+async function api(path, body) {
+  const r = await fetch(path, {method: body===undefined && path.startsWith('/api/state') ? 'GET':'POST',
+    headers: {'X-Token': TOKEN, 'Content-Type':'application/json'}, body: body===undefined?undefined:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({error: 'Unexpected reply ('+r.status+')'}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),3500); }
+function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtDur(s){ if(!s) return ''; s=Math.round(s); const h=Math.floor(s/3600),m=Math.floor(s/60)%60; return h? `${h}h ${String(m).padStart(2,'0')}m` : `${m}m`; }
+function fmtSecs(s){ s=Math.round(s); if(s<60) return s+' s'; if(s<3600) return Math.round(s/60)+' min'; return Math.floor(s/3600)+' h '+Math.round(s/60)%60+' min'; }
+
+function readOptions(){
+  return { folder: $('folder').value.trim(), lang: $('lang').value, listen: $('listen').checked,
+    checkEndings: $('checkEndings').checked, checkRuntime: $('checkRuntime').checked, checkQuality: $('checkQuality').checked,
+    minRes: $('minRes').value, requireSubs: $('requireSubs').checked, deep: $('deep').checked,
+    minMinutes: +$('minMinutes').value || 60, workers: +$('workers').value || 4, tmdbKey: $('tmdbKey').value.trim() };
+}
+function applySettings(s){
+  $('folder').value = s.folder || ''; $('lang').value = s.lang || 'eng';
+  $('listen').checked = !!s.listen; $('checkEndings').checked = !!s.checkEndings; $('checkRuntime').checked = !!s.checkRuntime;
+  $('checkQuality').checked = !!s.checkQuality; $('minRes').value = s.minRes || '720'; $('requireSubs').checked = !!s.requireSubs;
+  $('deep').checked = !!s.deep; $('minMinutes').value = s.minMinutes || 60; $('workers').value = s.workers || 4; $('tmdbKey').value = s.tmdbKey || '';
+}
+let saveTimer;
+function saveSettings(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>api('/api/settings', readOptions()).catch(()=>{}), 400); }
+document.querySelectorAll('#setup input, #setup select').forEach(el => el.addEventListener('change', saveSettings));
+
+$('browse').onclick = async () => {
+  $('browse').disabled = true;
+  try { const r = await api('/api/pick', {Start: $('folder').value}); if (r.folder) { $('folder').value = r.folder; saveSettings(); } }
+  catch(e){ toast(e.message); $('folder').focus(); }
+  $('browse').disabled = false;
+};
+$('start').onclick = async () => {
+  const o = readOptions();
+  if (!o.folder) { toast('Choose the folder your films are in first'); $('folder').focus(); return; }
+  $('start').disabled = true; $('errorBox').classList.add('hidden');
+  try { await api('/api/scan', o); filterCat=null; shown=200; poll(); }
+  catch(e){ showError(e.message); }
+  $('start').disabled = false;
+};
+$('stop').onclick = () => api('/api/stop', {}).then(()=>toast('Stopping… the films checked so far are kept.'));
+$('whGet').onclick = () => api('/api/setup', {What:'whisper'}).then(poll);
+$('listen').addEventListener('change', updateWhisperRow);
+$('openReport').onclick = () => api('/api/open', {Path:':report'}).catch(e=>toast(e.message));
+$('openCsv').onclick = () => api('/api/open', {Path:':csv'}).catch(e=>toast(e.message));
+$('search').oninput = () => { shown=200; render(); };
+$('sevFilter').onchange = () => { shown=200; render(); };
+$('showIgnored').onchange = render;
+$('clearFilter').onclick = () => { filterCat=null; $('search').value=''; $('sevFilter').value='all'; shown=200; render(); };
+$('more').onclick = () => { shown += 300; render(); };
+document.querySelectorAll('.tile').forEach(t => t.onclick = () => { filterCat = filterCat===t.dataset.f ? null : t.dataset.f; shown=200; render(); });
+
+function showError(msg){ const b=$('errorBox'); b.textContent = msg; b.classList.remove('hidden'); }
+
+let whState = null;
+function updateWhisperRow(){
+  const want = $('listen').checked, s = whState || {};
+  $('whRow').classList.toggle('hidden', !want || s.state==='ready');
+  $('whState').textContent = s.state==='ready' ? 'ready' : s.state==='downloading' ? 'downloading…' : want ? 'not downloaded' : '';
+  $('whState').className = 'pill' + (s.state==='ready'?' ok': s.state==='error'?' err':'') + ($('whState').textContent?'':' hidden');
+  $('whGet').disabled = s.state==='downloading';
+  $('whGet').textContent = s.state==='error' ? 'Try again' : 'Download listener';
+  $('whMsg').textContent = s.state==='downloading' ? `${s.message} (${Math.round((s.progress||0)*100)}%)` : (s.state==='error' ? s.message : '');
+}
+
+function updateFF(s){
+  const b = $('ffBanner');
+  if (s.state==='ready') { b.classList.add('hidden'); $('start').disabled = running; return; }
+  b.classList.remove('hidden');
+  $('start').disabled = true;
+  if (s.state==='downloading' || s.state==='missing') {
+    b.className = 'banner info';
+    b.innerHTML = `<div style="flex:1"><b>Getting ready (one time only):</b> downloading the free FFmpeg video tools that FilmCheck uses to look inside films.<div class="row" style="margin-top:8px"><div class="bar"><div style="width:${Math.round((s.progress||0)*100)}%"></div></div><span class="hint" style="margin:0">${esc(s.message||'Starting…')}</span></div></div>`;
+  } else {
+    b.className = 'banner err';
+    b.innerHTML = `<div style="flex:1"><b>Couldn't download the video tools.</b> ${esc(s.message)}<div class="hint">Check your internet connection and try again. Or download FFmpeg yourself and put <b>ffprobe.exe</b> and <b>ffmpeg.exe</b> next to filmcheck.exe, then click “I've added them”.</div></div><button id="ffRetry">Try again</button><button id="ffRecheck">I've added them</button>`;
+    $('ffRetry').onclick = () => api('/api/setup',{What:'ffmpeg'}).then(poll);
+    $('ffRecheck').onclick = () => api('/api/setup',{What:'recheck'}).then(poll);
+  }
+}
+
+function catsOf(r){ const s=new Set(); for(const i of r.issues||[]) s.add(i.cat); return s; }
+
+function render(){
+  const q = $('search').value.toLowerCase().trim(), sev = $('sevFilter').value, showIgn = $('showIgnored').checked;
+  let nL=0,nM=0,nQ=0,nOk=0;
+  for (const r of results) {
+    if (ignored[r.path]) continue;
+    const c = catsOf(r);
+    if (c.has('language')) nL++; if (c.has('missing')) nM++; if (c.has('quality')) nQ++;
+    if (r.isFile && r.status===0) nOk++;
+  }
+  $('nLang').textContent=nL; $('nMissing').textContent=nM; $('nQuality').textContent=nQ; $('nOk').textContent=nOk;
+  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('on', t.dataset.f===filterCat));
+
+  let list = results.filter(r => {
+    const ign = !!ignored[r.path];
+    if (filterCat==='ok') { if (!(r.status===0 && r.isFile) && !(showIgn && ign)) return false; }
+    else {
+      if (ign && !showIgn) return false;
+      if (!ign && r.status===0) return false;
+      if (filterCat && !catsOf(r).has(filterCat)) return false;
+      if (sev!=='all' && String(r.status)!==sev && !ign) return false;
+    }
+    if (q && !(r.rel.toLowerCase().includes(q) || (r.issues||[]).some(i=>i.msg.toLowerCase().includes(q)))) return false;
+    return true;
+  });
+  list.sort((a,b)=> (b.status-a.status) || a.rel.toLowerCase().localeCompare(b.rel.toLowerCase()));
+  const total = list.length;
+  list = list.slice(0, shown);
+  const parts = [];
+  for (const r of list) {
+    const ign = !!ignored[r.path];
+    const issues = (r.issues||[]).map(i => `<li><span class="chip ${i.cat}">${{language:'Language',missing:'Missing',quality:'Quality'}[i.cat]}</span><span class="${i.sev===1?'sev1':''}">${esc(i.msg)}</span></li>`).join('');
+    const meta = [];
+    if (r.duration) meta.push('⏱ '+fmtDur(r.duration) + (r.official? ` (official ${r.official} min)`:''));
+    if (r.audio) meta.push('🔊 '+esc(r.audio));
+    if (r.subs) meta.push('💬 '+esc(r.subs));
+    if (r.quality) meta.push('🖥 '+esc(r.quality));
+    if (r.size) meta.push((r.size/1e9).toFixed(1)+' GB');
+    const p = encodeURIComponent(r.path);
+    parts.push(`<div class="film s${r.status}${ign?' ignored':''}">
+      <div><div class="name">${esc(r.name)}</div><div class="where">${esc(r.folder)}</div>${issues?`<ul>${issues}</ul>`:''}${meta.length?`<div class="meta">${meta.join('<span>·</span>')}</div>`:''}</div>
+      <div class="actions">${r.isFile?`<button class="small" data-a="play" data-p="${p}">▶ Play</button>`:''}<button class="small" data-a="reveal" data-p="${p}">Show in folder</button>${r.status>0?`<button class="small" data-a="ignore" data-p="${p}">${ign?'Undo “OK”':'Mark as OK'}</button>`:''}</div>
+    </div>`);
+  }
+  $('list').innerHTML = parts.join('') || `<div class="empty">${running ? 'Nothing found yet…' : (results.length ? 'Nothing matches. Click “Show all”.' : '')}</div>`;
+  $('more').classList.toggle('hidden', total <= shown);
+  $('more').textContent = `Show more (${total-shown} more)`;
+}
+
+$('list').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const path = decodeURIComponent(b.dataset.p);
+  try {
+    if (b.dataset.a==='play') { await api('/api/open', {Path:path}); toast('Opening in your video player…'); }
+    if (b.dataset.a==='reveal') { await api('/api/open', {Path:path, How:'reveal'}); }
+    if (b.dataset.a==='ignore') {
+      const now = !ignored[path];
+      await api('/api/ignore', {Path:path, Ignored:now});
+      if (now) ignored[path]=true; else delete ignored[path];
+      toast(now ? 'Marked as OK - it won\'t be counted any more' : 'Unmarked'); render();
+    }
+  } catch(err){ toast(err.message); }
+});
+
+async function poll(){
+  clearTimeout(poll._t);
+  let st;
+  try { st = await fetch(`/api/state?since=${gen<0?0:results.length}&gen=${gen}`, {headers:{'X-Token':TOKEN}}).then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); }); fails=0; $('disconnected').classList.add('hidden'); }
+  catch(e){ if (++fails>=3) $('disconnected').classList.remove('hidden'); poll._t=setTimeout(poll, 3000); return; }
+  lastState = st;
+  if (!settingsLoaded) { applySettings(st.settings||{}); settingsLoaded=true; }
+  if (st.reset) { results = []; gen = st.gen; }
+  results = results.concat(st.results||[]);
+  ignored = st.ignored || {};
+  running = st.running;
+  whState = st.whisper; updateWhisperRow();
+  updateFF(st.ffmpeg);
+
+  const p = st.progress || {};
+  $('progress').classList.toggle('hidden', !running);
+  if (running) {
+    $('progTitle').textContent = p.phase==='listing' ? 'Finding films…' : 'Checking films…';
+    $('progCount').textContent = p.phase==='listing' ? (p.done? `${p.done} found so far`:'') : `${p.done} of ${p.total}`;
+    const frac = p.total ? p.done/p.total : 0;
+    $('bar').style.width = (p.phase==='listing'? 3 : Math.max(3, frac*100))+'%';
+    $('progCur').textContent = p.current || '';
+    if (p.phase==='checking' && p.done>3 && st.elapsed>10) $('eta').textContent = 'about '+fmtSecs(st.elapsed/p.done*(p.total-p.done))+' left';
+    else $('eta').textContent = '';
+  }
+  $('start').textContent = running ? 'Scanning…' : 'Start scan';
+  if (running) $('start').disabled = true;
+  if (st.error) showError(st.error);
+  $('notices').innerHTML = (st.notices||[]).map(n=>`<div class="banner warn">${esc(n)}</div>`).join('');
+
+  const has = results.length>0 || running;
+  $('results').classList.toggle('hidden', !has);
+  if (has) {
+    const when = st.finished && !running && !st.finished.startsWith('0001') ? new Date(st.finished).toLocaleString() : '';
+    const files = results.filter(r=>r.isFile).length;
+    $('resTitle').textContent = running ? `Results so far (${files} films checked)` :
+      `${p.phase==='stopped'?'Scan stopped early':'Results'}: ${files} films in ${st.folder}${when?' · '+when:''}`;
+    $('openReport').disabled = $('openCsv').disabled = running || !st.report;
+  }
+  render();
+  poll._t = setTimeout(poll, running ? 1000 : (st.ffmpeg.state==='downloading'||st.whisper.state==='downloading') ? 700 : 4000);
+}
+if (!TOKEN) { document.querySelector('main').innerHTML = '<div class="banner err">Please open FilmCheck by double-clicking filmcheck.exe.</div>'; }
+else poll();
+</script>
+</body>
+</html>
