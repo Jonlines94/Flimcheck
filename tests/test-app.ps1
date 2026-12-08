@@ -30,23 +30,24 @@ for ($i = 0; $i -lt 30 -and -not $dlg; $i++) {
     (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Browse For Folder')))
 }
 Check ($dlg -ne $null) "folder chooser appeared"
-$edit = $null
-for ($i = 0; $i -lt 10 -and -not $edit; $i++) {
-  $edit = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants,
-    (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)))
-  if (-not $edit) { Start-Sleep 1 }
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
 }
-if (-not $edit) {
-  "The chooser contains:"
-  $all = $dlg.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-  foreach ($e in $all) { "    $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' class=$($e.Current.ClassName)" }
+"@
+function ByClass($cls, $name) {
+  $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ClassNameProperty, $cls)
+  if ($name) { $c = New-Object Windows.Automation.AndCondition($c, (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name))) }
+  $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, $c)
 }
-Check ($edit -ne $null) "folder chooser has a box to type a path"
-$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Library)
-$okBtn = $dlg.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition(
-  (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)),
-  (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'OK')))))
-$okBtn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+$edit = ByClass 'Edit' $null
+$okBtn = ByClass 'Button' 'OK'
+Check ($edit -ne $null -and $okBtn -ne $null) "folder chooser has a box to type a path, and an OK button"
+# type the path into the box, then press OK
+[W]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, $Library) | Out-Null   # WM_SETTEXT
+[W]::PostMessage([IntPtr]$okBtn.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null # BM_CLICK
 $picked = Receive-Job $pick -Wait -AutoRemoveJob
 Check ($picked.folder -eq $Library) "folder chooser returned the typed folder ($($picked.folder))"
 
