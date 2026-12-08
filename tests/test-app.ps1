@@ -91,6 +91,6 @@ $app = Start-Process $Exe -PassThru
 Start-Sleep 8
 $st = State
 Check ($st.count -gt 10) "last scan's results shown again after reopening ($($st.count))"
-Check ($st.settings.folder -eq $Library) "folder remembered after reopening"
+Check ($st.settings.folder -eq $drop) "last chosen folder remembered after reopening ($($st.settings.folder))"
 Stop-Process $app.Id
 "All app checks passed."
