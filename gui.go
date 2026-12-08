@@ -102,10 +102,17 @@ func runGUI(afterUpdate bool) int {
 	app := newApp(tools)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
-	for i := 0; err != nil && afterUpdate && i < 40; i++ {
+	logf("starting version %s (after update: %v)", version, afterUpdate)
+	for i := 0; err != nil && afterUpdate && i < 240; i++ {
 		// the previous version is still letting go of the port
+		if i == 0 {
+			logf("port busy, waiting: %v", err)
+		}
 		time.Sleep(250 * time.Millisecond)
 		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
+	}
+	if err != nil {
+		logf("port %d unavailable: %v", guiPort, err)
 	}
 	if err != nil {
 		// Probably already running: just show it again.
@@ -124,6 +131,7 @@ func runGUI(afterUpdate bool) int {
 		}
 	}
 	addr := ln.Addr().(*net.TCPAddr)
+	logf("listening on port %d", addr.Port)
 	u := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", addr.Port, app.token)
 
 	if !tools.FFReady() {
@@ -149,7 +157,11 @@ func runGUI(afterUpdate bool) int {
 		// The open browser tab reconnects to the new version by itself.
 		fmt.Println("\n  Installing update - FilmCheck will restart in a new window...")
 		srv.Close()
-		if err := startDetached(newExe, "-after-update"); err != nil {
+		ln.Close()
+		time.Sleep(300 * time.Millisecond)
+		err := startDetached(newExe, "-after-update")
+		logf("restarting as %s: %v", newExe, err)
+		if err != nil {
 			fmt.Println("  Couldn't restart automatically:", err)
 			fmt.Println("  Please close this window and open filmcheck.exe again.")
 			pause()
@@ -318,7 +330,9 @@ func (a *App) routes(port int) http.Handler {
 			return nil, fmt.Errorf("finish or stop the scan first, then install the update")
 		}
 		go func() {
-			if exe, err := a.updater.Install(); err == nil && a.restart != nil {
+			exe, err := a.updater.Install()
+			logf("install update: %v", err)
+			if err == nil && a.restart != nil {
 				time.Sleep(700 * time.Millisecond) // let the page see "restarting"
 				a.restart(exe)
 			}
@@ -467,4 +481,20 @@ func (a *App) apiScan(r *http.Request) (any, error) {
 		cancel()
 	}()
 	return "ok", nil
+}
+
+// logf appends a line to FilmCheck's log (in %LOCALAPPDATA%\FilmCheck),
+// which helps work out what happened if starting or updating goes wrong.
+func logf(format string, a ...any) {
+	p := dataPath("filmcheck.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > 1<<20 {
+		os.Rename(p, p+".1")
+	}
+	os.MkdirAll(appDataDir(), 0755)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s [pid %d] %s\n", time.Now().Format("2006-01-02 15:04:05"), os.Getpid(), fmt.Sprintf(format, a...))
 }

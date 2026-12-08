@@ -93,7 +93,14 @@ jobs:
             Start-Sleep 2
             try { $st = Invoke-RestMethod "$base/api/state" -Headers $h; "now $($st.version) [$($st.update.state)] $($st.update.message)"; if ($st.version -eq $want) { $ok = $true; break } } catch { "(restarting...)" }
           }
-          if (-not $ok) { throw "app did not come back as version $want" }
+          if (-not $ok) {
+            "---- app folder"; Get-ChildItem app | Format-Table Name, Length
+            "---- processes"; Get-Process filmcheck* -ErrorAction SilentlyContinue | Format-Table Id, Path
+            "---- port"; netstat -ano | Select-String 47615
+            "---- log"; Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log" -ErrorAction SilentlyContinue
+            throw "app did not come back as version $want"
+          }
+          "---- log"; Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log"
           & .\app\filmcheck.exe -version
           Start-Sleep 3
           if (Test-Path .\app\filmcheck.old.exe) { throw "old version was not cleaned up" }

@@ -20,7 +20,7 @@ import (
 )
 
 // version is set at release time with -ldflags "-X main.version=..."
-var version = "2.1.0"
+var version = "2.1.1"
 
 func pause() {
 	fmt.Print("\nPress Enter to close...")
