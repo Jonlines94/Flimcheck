@@ -183,6 +183,9 @@ func init() {
 
 func canonLang(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
+	if i := strings.IndexAny(s, "-_"); i > 0 { // "en-US", "pt_BR"
+		s = s[:i]
+	}
 	if s == "" || s == "und" || s == "unknown" || s == "zxx" || s == "mis" || s == "mul" || s == "qaa" {
 		return ""
 	}
@@ -228,8 +231,24 @@ var poorSourceTokens = map[string]string{
 
 var tokenSplit = regexp.MustCompile(`[^A-Za-z0-9]+`)
 
-func nameTokens(path string) []string {
-	return tokenSplit.Split(filepath.Base(filepath.Dir(path))+" "+strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), -1)
+// releaseTokens returns the words of a file and folder name that describe
+// the copy rather than the film: those after the year
+// ("Movie.2015.FRENCH.1080p"), or, with no year, words in capitals. This
+// keeps titles such as "French Kiss (1995)" or "Cam (2018)" from counting.
+func releaseTokens(path string) []string {
+	var out []string
+	for _, seg := range []string{filepath.Base(filepath.Dir(path)), strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))} {
+		if _, end, _ := findYear(seg); end > 0 {
+			out = append(out, tokenSplit.Split(seg[end:], -1)...)
+			continue
+		}
+		for _, t := range tokenSplit.Split(seg, -1) {
+			if len(t) >= 2 && t == strings.ToUpper(t) && strings.ToLower(t) != t {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }
 
 // short tokens like "TS", "ITA" only count in capitals, to avoid matching ordinary words
@@ -420,14 +439,59 @@ var incompleteExts = map[string]bool{
 
 var subExts = map[string]bool{".srt": true, ".ass": true, ".ssa": true, ".sub": true, ".idx": true, ".sup": true, ".vtt": true}
 
+// Never films: system and recycle-bin folders.
 var skipDirs = map[string]bool{
 	"#recycle": true, "$recycle.bin": true, "system volume information": true, "#snapshot": true,
-	"extras": true, "featurettes": true, "behind the scenes": true, "deleted scenes": true,
-	"trailers": true, "samples": true, "sample": true, "interviews": true, "shorts": true, "other": true,
+	"lost+found": true,
 }
 
-var cdPart = regexp.MustCompile(`(?i)[ ._\-\[(](cd|disc|disk|part|pt)[ ._\-]?(\d)\b`)
-var sampleRe = regexp.MustCompile(`(?i)(^|[ ._\-\[(])(sample|trailer)([ ._\-\])]|$)`)
+// Extras and subtitles kept inside a film's own folder. Only skipped there,
+// so a library folder that happens to be called "Shorts" or "Other" is
+// still checked.
+var extrasDirs = map[string]bool{
+	"extras": true, "featurettes": true, "behind the scenes": true, "deleted scenes": true,
+	"trailers": true, "samples": true, "sample": true, "interviews": true, "shorts": true,
+	"other": true, "scenes": true, "specials": true, "bonus": true,
+	"subs": true, "subtitles": true, "sub": true,
+}
+
+// Multi-part films: "CD1", "Disc 2" anywhere, "Part 1"/"pt2" only after the
+// year, so separate films such as "Deathly Hallows Part 1 (2010)" don't count.
+var cdPart = regexp.MustCompile(`(?i)[ ._\-\[(](cd|disc|disk|dvd|part|pt)[ ._\-]?(\d)(?:[ ._\-\])]|$)`)
+
+func partMarker(stem string) (start, num int, ok bool) {
+	for _, m := range cdPart.FindAllStringSubmatchIndex(stem, -1) {
+		kind := strings.ToLower(stem[m[2]:m[3]])
+		if kind == "part" || kind == "pt" {
+			if ys, _, _ := findYear(stem); ys < 0 || ys > m[0] {
+				continue
+			}
+		}
+		n, _ := strconv.Atoi(stem[m[4]:m[5]])
+		return m[0], n, true
+	}
+	return 0, 0, false
+}
+
+// Sample and trailer files: "sample-movie.mkv", "Movie (2010)-trailer.mkv".
+var sampleRe = regexp.MustCompile(`(?i)^sample[ ._\-]|[ ._\-\[(](sample|trailer)[\])]?$`)
+
+func dirHasVideoFile(dir string, cache map[string]bool) bool {
+	if v, ok := cache[dir]; ok {
+		return v
+	}
+	v := false
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && videoExts[strings.ToLower(filepath.Ext(e.Name()))] {
+				v = true
+				break
+			}
+		}
+	}
+	cache[dir] = v
+	return v
+}
 
 func (s *Scanner) collect(ctx context.Context) ([]string, []*Result) {
 	root := s.opt.Folder
@@ -437,6 +501,7 @@ func (s *Scanner) collect(ctx context.Context) ([]string, []*Result) {
 	var dirs []string
 	parts := map[string]map[int]bool{}
 	partName := map[string]string{}
+	videoDirCache := map[string]bool{}
 	lastProg := time.Now()
 
 	filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
@@ -458,6 +523,9 @@ func (s *Scanner) collect(ctx context.Context) ([]string, []*Result) {
 		name := d.Name()
 		if d.IsDir() {
 			if p != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") || skipDirs[strings.ToLower(name)]) {
+				return filepath.SkipDir
+			}
+			if p != root && extrasDirs[strings.ToLower(name)] && dirHasVideoFile(filepath.Dir(p), videoDirCache) {
 				return filepath.SkipDir
 			}
 			dirs = append(dirs, p)
@@ -485,14 +553,13 @@ func (s *Scanner) collect(ctx context.Context) ([]string, []*Result) {
 		}
 		dirHasVideo[dir] = true
 		files = append(files, p)
-		if m := cdPart.FindStringSubmatchIndex(stem); m != nil {
-			n, _ := strconv.Atoi(stem[m[4]:m[5]])
-			key := strings.ToLower(filepath.Join(dir, stem[:m[0]]))
+		if at, n, ok := partMarker(stem); ok {
+			key := strings.ToLower(filepath.Join(dir, stem[:at]))
 			if parts[key] == nil {
 				parts[key] = map[int]bool{}
 			}
 			parts[key][n] = true
-			partName[key] = filepath.Join(dir, strings.TrimSpace(stem[:m[0]]))
+			partName[key] = filepath.Join(dir, strings.TrimSpace(stem[:at]))
 		}
 		return nil
 	})
@@ -539,6 +606,10 @@ func (s *Scanner) collect(ctx context.Context) ([]string, []*Result) {
 			}
 		}
 		if !hasSubdir {
+			// only folders named like a film ("Title (Year)") are expected to hold one
+			if ys, _, _ := findYear(filepath.Base(d)); ys < 0 {
+				continue
+			}
 			r := &Result{Path: d}
 			if hasFiles {
 				r.add(sevError, catMissing, "Folder has no film in it (only other files)")
@@ -642,7 +713,7 @@ func (s *Scanner) checkFile(ctx context.Context, path string) *Result {
 	}
 
 	nameHint := ""
-	for _, tok := range nameTokens(path) {
+	for _, tok := range releaseTokens(path) {
 		if l, ok := tokenMatch(tok, foreignTokens); ok && l != o.Lang {
 			nameHint = l
 			break
@@ -739,14 +810,15 @@ func (s *Scanner) checkFile(ctx context.Context, path string) *Result {
 		r.add(sevWarn, catMissing, "Length unknown - the file may be damaged")
 	} else {
 		mins := r.Duration / 60
-		if r.Official > 0 {
+		_, _, isPart := partMarker(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+		if r.Official > 0 && !isPart {
 			off := float64(r.Official)
 			short := off - mins
 			// allow for PAL speed-up (4%) and slightly different cuts
 			if mins < off*0.93-3 {
 				r.add(sevError, catMissing, "About %.0f minutes missing: runs %s but the film is %d min (%s)", short, fmtDur(r.Duration), r.Official, info.Source)
 			}
-		} else if mins < o.MinMinutes {
+		} else if mins < o.MinMinutes && !isPart {
 			r.add(sevWarn, catMissing, "Only %s long - sample, extra or incomplete copy?", fmtDur(r.Duration))
 		}
 		if ctx.Err() == nil {
@@ -852,10 +924,12 @@ func (s *Scanner) quality(r *Result, pr probeResult, v probeStream, audio []prob
 	}
 	ch := 0
 	abr := 0.0
+	acodec := ""
 	for _, a := range audio {
 		if a.Channels > ch {
 			ch = a.Channels
 			abr = streamBitrate(a)
+			acodec = a.CodecName
 		}
 	}
 	chs := map[int]string{1: "mono", 2: "stereo", 6: "5.1", 8: "7.1"}[ch]
@@ -864,7 +938,7 @@ func (s *Scanner) quality(r *Result, pr probeResult, v probeStream, audio []prob
 	}
 	parts := []string{label, codec}
 	if vbr > 0 {
-		parts = append(parts, fmt.Sprintf("%.1f Mbps", vbr/1e6))
+		parts = append(parts, fmtRate(vbr))
 	}
 	if chs != "" {
 		parts = append(parts, chs)
@@ -874,7 +948,7 @@ func (s *Scanner) quality(r *Result, pr probeResult, v probeStream, audio []prob
 		return summary
 	}
 
-	for _, tok := range nameTokens(path) {
+	for _, tok := range releaseTokens(path) {
 		if what, ok := tokenMatch(tok, poorSourceTokens); ok {
 			r.add(sevError, catQuality, "Poor source: file name says it's a %s", what)
 			break
@@ -896,15 +970,20 @@ func (s *Scanner) quality(r *Result, pr probeResult, v probeStream, audio []prob
 	}
 	need *= f
 	if vbr > 0 && need > 0 && !hasPrefixIssue(r, "Cut off") {
-		if vbr < need*0.4 {
-			r.add(sevError, catQuality, "Very low bitrate for %s (%.1f Mbps) - picture will be blocky", label, vbr/1e6)
-		} else if vbr < need*0.65 {
-			r.add(sevWarn, catQuality, "Low bitrate for %s (%.1f Mbps) - picture may look soft or blocky", label, vbr/1e6)
+		if vbr < need*0.3 {
+			r.add(sevError, catQuality, "Very low bitrate for %s (%s) - picture will be blocky", label, fmtRate(vbr))
+		} else if vbr < need*0.5 {
+			r.add(sevWarn, catQuality, "Low bitrate for %s (%s) - picture may look soft or blocky", label, fmtRate(vbr))
 		}
 	}
-	if ch == 1 {
+	_, year := ParseTitle(path)
+	minABR := 80000.0
+	if acodec == "opus" {
+		minABR = 48000
+	}
+	if ch == 1 && (year == 0 || year >= 1975) { // older films were often made in mono
 		r.add(sevWarn, catQuality, "Mono sound")
-	} else if abr > 0 && abr < 96000 {
+	} else if ch > 1 && abr > 0 && abr < minABR {
 		r.add(sevWarn, catQuality, "Low audio quality (%.0f kbps)", abr/1000)
 	}
 	return summary
@@ -912,17 +991,18 @@ func (s *Scanner) quality(r *Result, pr probeResult, v probeStream, audio []prob
 
 // ---------- missing endings ----------
 
-// checkTail reads the packets in the last 3 minutes. A file cut short by an
-// interrupted copy/download has no data near the end even though its header
-// says the film is that long.
+// checkTail jumps to 45 seconds before the end and reads a few hundred
+// five seconds of data. A file cut short by an interrupted copy or
+// download has no data there even though its header says the film is
+// that long.
 func (s *Scanner) checkTail(ctx context.Context, r *Result, startTime float64, hasVideo, hasAudio bool) {
 	end := startTime + r.Duration
-	seek := end - 180
+	seek := end - 45
 	if seek < startTime {
 		seek = startTime
 	}
 	out, _, err := runCmd(ctx, 3*time.Minute, s.tools.FFprobe, "-v", "error",
-		"-read_intervals", fmt.Sprintf("%.3f%%", seek),
+		"-read_intervals", fmt.Sprintf("%.3f%%+5", seek),
 		"-show_entries", "packet=codec_type,pts_time,dts_time",
 		"-of", "csv=p=0", r.Path)
 	if err != nil && len(out) == 0 {
@@ -1014,6 +1094,10 @@ func (s *Scanner) checkEnding(ctx context.Context, r *Result, audioIdx int, hasA
 		a, _ := strconv.ParseFloat(m[1], 64)
 		b, _ := strconv.ParseFloat(m[2], 64)
 		black += b - a
+	}
+	// A still black picture also counts as "frozen": that's a black ending, not a broken one.
+	if black >= frozen*0.8 {
+		frozen = 0
 	}
 	switch {
 	case frozen >= 50 && silent >= 50:
@@ -1122,6 +1206,13 @@ func fmtDur(sec float64) string {
 	}
 	s := int(sec + 0.5)
 	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+}
+
+func fmtRate(bps float64) string {
+	if bps < 1e6 {
+		return fmt.Sprintf("%.0f kbps", bps/1000)
+	}
+	return fmt.Sprintf("%.1f Mbps", bps/1e6)
 }
 
 func firstLine(s string) string {

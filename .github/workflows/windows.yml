@@ -8,11 +8,14 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
+      - name: Unit tests
+        run: go test ./...
       - name: Build filmcheck.exe
         run: go build -ldflags "-s -w -H windowsgui" -o filmcheck.exe .
       - name: Version
@@ -20,39 +23,31 @@ jobs:
         run: ./filmcheck.exe -version | tee v.txt && grep -q FilmCheck v.txt
       - name: First-run FFmpeg download (the same one users get)
         shell: bash
-        run: ./filmcheck.exe -setup | cat
+        run: ./filmcheck.exe -setup | cat && test -f "$LOCALAPPDATA/FilmCheck/tools/ffprobe.exe"
       - name: Make test films
         shell: bash
-        run: |
-          FF="$LOCALAPPDATA/FilmCheck/tools/ffmpeg.exe"
-          mkdir -p "lib/Good Film (2010)" "lib/French Film (2012)" "lib/Cut Off (2018)"
-          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v mpeg4 -q:v 4 -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=eng "lib/Good Film (2010)/Good Film (2010).mkv"
-          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v mpeg4 -q:v 4 -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=fre "lib/French Film (2012)/French Film (2012).mkv"
-          head -c 40000000 "lib/Good Film (2010)/Good Film (2010).mkv" > "lib/Cut Off (2018)/Cut Off (2018).mkv"
-      - name: Scan the test films
+        run: bash tests/make-library.sh "$LOCALAPPDATA/FilmCheck/tools/ffmpeg.exe" lib
+      - name: Scan - every problem found, no false alarms
         shell: bash
         run: |
-          ./filmcheck.exe -runtime=false -min-minutes 1 -out report lib | tee scan.txt || true
-          grep -q "Wrong language" scan.txt
-          grep -q "Cut off" scan.txt
-          echo "Windows scan found the planted problems."
-      - name: Open the FilmCheck window and check it works
+          ./filmcheck.exe -runtime=false -min-minutes 1 -out report lib > scan.txt || true
+          cat scan.txt
+          bash tests/check-scan.sh scan.txt "$(ls report/*.csv)"
+      - name: The app window, used like a person would
         shell: pwsh
-        run: |
-          $p = Start-Process .\filmcheck.exe -PassThru
-          Start-Sleep 10
-          (Invoke-WebRequest http://127.0.0.1:47615/api/hello -UseBasicParsing).Content
-          $log = Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log"
-          $log
-          if (-not ($log -match 'window open')) { throw "the FilmCheck window did not open" }
-          # opening it a second time should bring the first window forward, not start another
-          $p2 = Start-Process .\filmcheck.exe -PassThru
-          Start-Sleep 4
-          if (-not $p2.HasExited) { throw "second copy did not hand over to the first" }
-          Stop-Process $p.Id
+        run: ./tests/test-app.ps1 -Exe filmcheck.exe -Library lib
+      - name: Listen to the audio
+        shell: pwsh
+        run: ./tests/test-listen.ps1 -Exe filmcheck.exe -Work listen
+      - name: Log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\FilmCheck\filmcheck.log" -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: filmcheck-windows
           path: |
             filmcheck.exe
-            download/README.txt
+            scan.txt
+            report/

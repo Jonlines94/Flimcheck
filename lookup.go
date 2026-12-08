@@ -73,7 +73,48 @@ func (l *RuntimeLookup) Save() {
 	}
 }
 
-var titleYear = regexp.MustCompile(`^(.+?)[ ._\-]*[(\[]?((?:19|20)\d{2})[)\]]?(?:[ ._\-\[(]|$)`)
+// yearRe finds a release year: 19xx or 20xx standing on its own.
+var yearRe = regexp.MustCompile(`(?:19|20)\d{2}`)
+
+func isYearEdge(c byte) bool { return strings.IndexByte(" ._-()[]", c) >= 0 }
+
+// findYear returns where a film's year is in a name, or -1. A year in
+// brackets wins ("1917 (2019)"); otherwise the last one, ignoring years
+// that haven't happened ("Blade Runner 2049 (2017)", "Movie.2049.2017").
+func findYear(s string) (start, end, year int) {
+	maxYear := time.Now().Year() + 1
+	best := -1
+	var bs, be, by int
+	for _, m := range yearRe.FindAllStringIndex(s, -1) {
+		a, b := m[0], m[1]
+		if a == 0 || !isYearEdge(s[a-1]) || (b < len(s) && !isYearEdge(s[b])) {
+			continue // a name can't start with its year, and 19999 isn't one
+		}
+		y, _ := strconv.Atoi(s[a:b])
+		if y < 1900 || y > maxYear {
+			continue
+		}
+		bracketed := s[a-1] == '(' || s[a-1] == '['
+		score := 1
+		if bracketed {
+			score = 2
+		}
+		if score >= best {
+			best, bs, be, by = score, a, b, y
+			if bracketed {
+				bs--
+				if be < len(s) && (s[be] == ')' || s[be] == ']') {
+					be++
+				}
+			}
+		}
+	}
+	if best < 0 {
+		return -1, -1, 0
+	}
+	return bs, be, by
+}
+
 var bracketJunk = regexp.MustCompile(`\[[^\]]*\]|\{[^}]*\}`)
 var cutWords = regexp.MustCompile(`(?i)[ ._\-](1080p|720p|2160p|480p|4k|uhd|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|dvdrip|hdtv|x264|x265|h264|h265|hevc|remux|extended|unrated|directors|remastered|proper|repack)([ ._\-].*)?$`)
 
@@ -87,9 +128,8 @@ func ParseTitle(path string) (string, int) {
 	}
 	for _, s := range cands {
 		s = strings.TrimSpace(bracketJunk.ReplaceAllString(s, " "))
-		if m := titleYear.FindStringSubmatch(s); m != nil {
-			y, _ := strconv.Atoi(m[2])
-			if t := clean(m[1]); t != "" {
+		if st, _, y := findYear(s); st > 0 {
+			if t := clean(s[:st]); t != "" {
 				return t, y
 			}
 		}
@@ -103,7 +143,8 @@ func ParseTitle(path string) (string, int) {
 
 func (l *RuntimeLookup) Lookup(ctx context.Context, path string) *FilmInfo {
 	title, year := ParseTitle(path)
-	if title == "" {
+	if title == "" || year == 0 {
+		// without a year there are too many films with the same name to be sure
 		return nil
 	}
 	src := "wd"

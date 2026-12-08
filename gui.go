@@ -170,7 +170,17 @@ func runGUI(afterUpdate bool, folder string) int {
 	}()
 
 	if showWindow(u) {
+		// Window closed: stop any scan and give its helpers a moment to finish.
 		app.stopScan()
+		for i := 0; i < 50; i++ {
+			app.mu.Lock()
+			running := app.running
+			app.mu.Unlock()
+			if !running {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 		return 0
 	}
 	// No window available (very old Windows without WebView2): use the browser.
