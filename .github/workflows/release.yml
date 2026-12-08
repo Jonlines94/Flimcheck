@@ -1,13 +1,14 @@
 name: Release
 
-# Publish an update: put the changes in release-notes.md, then
-#   git tag v2.1.0 && git push origin v2.1.0
-# Every copy of FilmCheck offers it within a few hours (or straight away via
-# "Check for updates").
+# Publish an update: put the changes in release-notes.md, raise `version` in
+# main.go, and push to main. If no release exists for that version yet, this
+# builds filmcheck.exe and publishes it. Every copy of FilmCheck offers it
+# within a few hours (or straight away via "Check for updates").
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,6 +18,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -25,28 +27,43 @@ jobs:
           cache: false
       - id: v
         shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/^var version = "\(.*\)"/\1/p' main.go)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Release v$V already exists - nothing to publish."
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
+        if: steps.v.outputs.publish == 'yes'
         run: go build -ldflags "-s -w -X main.version=${{ steps.v.outputs.version }}" -o filmcheck.exe .
       - name: Check the version is stamped in
+        if: steps.v.outputs.publish == 'yes'
         shell: bash
         run: ./filmcheck.exe -version | grep -q "${{ steps.v.outputs.version }}"
       - name: Write version.json
+        if: steps.v.outputs.publish == 'yes'
         shell: bash
         run: |
           SUM=$(sha256sum filmcheck.exe | cut -d' ' -f1)
           python -c "import json,sys; print(json.dumps({'version': sys.argv[1], 'sha256': sys.argv[2], 'notes': open('release-notes.md', encoding='utf-8').read().strip()}))" "${{ steps.v.outputs.version }}" "$SUM" > version.json
           cat version.json
       - name: Publish release
+        if: steps.v.outputs.publish == 'yes'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" filmcheck.exe version.json --title "FilmCheck ${{ steps.v.outputs.version }}" --notes-file release-notes.md
+        run: gh release create "v${{ steps.v.outputs.version }}" filmcheck.exe version.json --target "$GITHUB_SHA" --title "FilmCheck ${{ steps.v.outputs.version }}" --notes-file release-notes.md
 
   # Prove the in-app updater works: start an older build, press "Install
   # update" through the app's own API, and check the new version takes over.
   update-test:
     needs: release
+    if: needs.release.outputs.publish == 'yes'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

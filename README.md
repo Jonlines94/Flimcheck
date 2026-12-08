@@ -34,6 +34,6 @@ go build -ldflags "-s -w" -o filmcheck.exe .
 
 1. Describe the changes in `release-notes.md` (this is what users see in the app).
 2. Bump `version` in `main.go`.
-3. Tag and push: `git tag v2.2.0 && git push origin v2.2.0`
+3. Push to `main`.
 
 The Release workflow builds `filmcheck.exe`, publishes it with its SHA-256 fingerprint, and then checks on Windows that an older copy updates itself to it through the app.
