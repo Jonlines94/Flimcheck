@@ -1,4 +1,4 @@
-FilmCheck 2.0 - find films in the wrong language, with missing content,
+FilmCheck - find films in the wrong language, with missing content,
 or in poor quality
 =======================================================================
 
@@ -34,6 +34,9 @@ RED vs YELLOW
 Red = almost certainly a problem. Yellow = worth a quick look.
 
 GOOD TO KNOW
+- FilmCheck updates itself: when there's a new version you'll see an
+  "Install update" button at the top. You can also click "Check for
+  updates" at the bottom of the page.
 - FilmCheck only reads your files. It never changes, moves or deletes
   anything on your NAS.
 - The official running-time check uses Wikidata (free, no account).

@@ -76,6 +76,7 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 .actions{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
 .empty{text-align:center;color:var(--mute);padding:40px}
 .hidden{display:none!important}
+#updBanner .notes{white-space:pre-line;font-size:13px;color:var(--mute);margin-top:4px;max-height:120px;overflow:auto}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1e23;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:.95}
 @media (max-width:900px){.checks,.tiles{grid-template-columns:1fr 1fr}.adv{grid-template-columns:1fr}}
@@ -84,6 +85,7 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 <body>
 <header><div class="in"><h1>🎬 FilmCheck</h1><p>Finds films in the wrong language, with missing content or in poor quality</p></div></header>
 <main>
+  <div id="updBanner" class="banner info hidden"></div>
   <div id="ffBanner" class="banner info hidden"></div>
   <div id="disconnected" class="banner err hidden"><b>FilmCheck has closed.</b> Double-click filmcheck.exe to start it again.</div>
 
@@ -183,6 +185,9 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
     <div class="row" style="justify-content:center"><button id="more" class="hidden">Show more</button></div>
   </section>
 </main>
+<footer style="max-width:1180px;margin:0 auto;padding:0 24px 30px;color:var(--mute);font-size:13px;display:flex;gap:12px;align-items:center">
+  <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span>
+</footer>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -191,6 +196,7 @@ const $ = id => document.getElementById(id);
 const LANGS = [["eng","English"],["fre","French"],["ger","German"],["spa","Spanish"],["ita","Italian"],["por","Portuguese"],["dut","Dutch"],["swe","Swedish"],["nor","Norwegian"],["dan","Danish"],["fin","Finnish"],["pol","Polish"],["cze","Czech"],["hun","Hungarian"],["gre","Greek"],["tur","Turkish"],["rus","Russian"],["ukr","Ukrainian"],["ara","Arabic"],["heb","Hebrew"],["hin","Hindi"],["tam","Tamil"],["tel","Telugu"],["jpn","Japanese"],["kor","Korean"],["chi","Chinese"],["tha","Thai"],["vie","Vietnamese"]];
 for (const [c,n] of LANGS) { const o=document.createElement('option'); o.value=c; o.textContent=n; $('lang').appendChild(o); }
 
+let pageVersion=null, dismissedUpd=null;
 let gen=-1, results=[], ignored={}, running=false, settingsLoaded=false, filterCat=null, shown=200, lastState=null, fails=0;
 
 async function api(path, body) {
@@ -276,6 +282,39 @@ function updateFF(s){
   }
 }
 
+function updateUpd(u, ver){
+  $('verText').textContent = 'FilmCheck ' + ver;
+  const b = $('updBanner');
+  if (!u) { b.classList.add('hidden'); return; }
+  if (u.state==='downloading' || u.state==='restarting') {
+    b.className='banner info';
+    b.innerHTML = `<div style="flex:1"><b>${u.state==='restarting'?'Restarting with the new version…':'Installing update…'}</b><div class="row" style="margin-top:8px"><div class="bar"><div style="width:${Math.round((u.progress||0)*100)}%"></div></div><span class="hint" style="margin:0">${esc(u.message)}</span></div></div>`;
+    return;
+  }
+  if (u.state==='error') {
+    b.className='banner err';
+    b.innerHTML = `<div style="flex:1"><b>The update didn't install.</b> ${esc(u.message)}</div><button id="updRetry">Try again</button>`;
+    $('updRetry').onclick = installUpdate; return;
+  }
+  if (u.available && dismissedUpd !== u.latest) {
+    b.className='banner info';
+    b.innerHTML = `<div style="flex:1"><b>A new version of FilmCheck is available (${esc(u.latest)}).</b> You have ${esc(u.current)}.${u.notes?`<div class="notes">${esc(u.notes)}</div>`:''}</div><button class="primary" id="updGo">Install update</button><button id="updLater">Later</button>`;
+    $('updGo').onclick = installUpdate;
+    $('updLater').onclick = () => { dismissedUpd = u.latest; b.classList.add('hidden'); };
+    return;
+  }
+  b.classList.add('hidden');
+}
+async function installUpdate(){
+  if (running) { toast('Finish or stop the scan first, then install the update'); return; }
+  try { await api('/api/update', {What:'install'}); poll(); } catch(e){ toast(e.message); }
+}
+$('checkUpd').onclick = async () => {
+  $('updMsg').textContent = 'Checking…'; dismissedUpd = null;
+  try { const u = await api('/api/update', {What:'check'}); $('updMsg').textContent = u.available ? `Version ${u.latest} is available` : 'You have the latest version'; poll(); }
+  catch(e){ $('updMsg').textContent = e.message; }
+};
+
 function catsOf(r){ const s=new Set(); for(const i of r.issues||[]) s.add(i.cat); return s; }
 
 function render(){
@@ -345,8 +384,14 @@ async function poll(){
   clearTimeout(poll._t);
   let st;
   try { st = await fetch(`/api/state?since=${gen<0?0:results.length}&gen=${gen}`, {headers:{'X-Token':TOKEN}}).then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); }); fails=0; $('disconnected').classList.add('hidden'); }
-  catch(e){ if (++fails>=3) $('disconnected').classList.remove('hidden'); poll._t=setTimeout(poll, 3000); return; }
+  catch(e){
+    const restarting = lastState && lastState.update && lastState.update.state==='restarting';
+    if (++fails >= (restarting ? 40 : 3)) $('disconnected').classList.remove('hidden');
+    poll._t=setTimeout(poll, restarting ? 1000 : 3000); return; }
   lastState = st;
+  if (pageVersion && st.version !== pageVersion) { location.reload(); return; }
+  pageVersion = st.version;
+  updateUpd(st.update, st.version);
   if (!settingsLoaded) { applySettings(st.settings||{}); settingsLoaded=true; }
   if (st.reset) { results = []; gen = st.gen; }
   results = results.concat(st.results||[]);
@@ -381,7 +426,8 @@ async function poll(){
     $('openReport').disabled = $('openCsv').disabled = running || !st.report;
   }
   render();
-  poll._t = setTimeout(poll, running ? 1000 : (st.ffmpeg.state==='downloading'||st.whisper.state==='downloading') ? 700 : 4000);
+  const busyUpd = st.update && (st.update.state==='downloading'||st.update.state==='restarting');
+  poll._t = setTimeout(poll, running ? 1000 : (busyUpd||st.ffmpeg.state==='downloading'||st.whisper.state==='downloading') ? 700 : 4000);
 }
 if (!TOKEN) { document.querySelector('main').innerHTML = '<div class="banner err">Please open FilmCheck by double-clicking filmcheck.exe.</div>'; }
 else poll();

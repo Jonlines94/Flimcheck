@@ -2,6 +2,7 @@ name: Build and test on Windows
 
 on:
   push:
+    branches: ['**']
   workflow_dispatch:
 
 jobs:
@@ -23,8 +24,8 @@ jobs:
         run: |
           FF="$LOCALAPPDATA/FilmCheck/tools/ffmpeg.exe"
           mkdir -p "lib/Good Film (2010)" "lib/French Film (2012)" "lib/Cut Off (2018)"
-          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset ultrafast -b:v 2500k -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=eng "lib/Good Film (2010)/Good Film (2010).mkv"
-          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset ultrafast -b:v 2500k -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=fre "lib/French Film (2012)/French Film (2012).mkv"
+          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v mpeg4 -q:v 4 -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=eng "lib/Good Film (2010)/Good Film (2010).mkv"
+          "$FF" -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v mpeg4 -q:v 4 -c:a aac -ac 2 -t 300 -metadata:s:a:0 language=fre "lib/French Film (2012)/French Film (2012).mkv"
           head -c 40000000 "lib/Good Film (2010)/Good Film (2010).mkv" > "lib/Cut Off (2018)/Cut Off (2018).mkv"
       - name: Scan the test films
         shell: bash

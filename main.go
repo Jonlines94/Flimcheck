@@ -19,7 +19,8 @@ import (
 	"time"
 )
 
-const version = "2.0.0"
+// version is set at release time with -ldflags "-X main.version=..."
+var version = "2.1.0"
 
 func pause() {
 	fmt.Print("\nPress Enter to close...")
@@ -28,8 +29,15 @@ func pause() {
 
 func main() {
 	platformInit()
+	cleanupOldVersion()
 	if len(os.Args) == 1 {
-		os.Exit(runGUI())
+		os.Exit(runGUI(false))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "-after-update" {
+		os.Exit(runGUI(true))
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "-update" || os.Args[1] == "--update") {
+		os.Exit(runCLIUpdate())
 	}
 	os.Exit(runCLI())
 }
@@ -49,6 +57,7 @@ func runCLI() int {
 	flag.IntVar(&o.Workers, "workers", o.Workers, "files to check at once")
 	outDir := flag.String("out", "", "folder for the reports (default: Documents\\FilmCheck Reports)")
 	setup := flag.Bool("setup", false, "download FFmpeg (and whisper with -listen) then exit")
+	flag.Bool("update", false, "check for a newer version and install it")
 	showVer := flag.Bool("version", false, "print version")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "FilmCheck %s\n\nDouble-click filmcheck.exe for the easy window, or:\n\n", version)

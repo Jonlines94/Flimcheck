@@ -38,3 +38,9 @@ func documentsDir() string {
 	home, _ := os.UserHomeDir()
 	return home
 }
+
+func startDetached(exe string, args ...string) error {
+	cmd := exec.Command(exe, args...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Start()
+}

@@ -1,0 +1,83 @@
+name: Release
+
+# Publish an update: put the changes in release-notes.md, then
+#   git tag v2.1.0 && git push origin v2.1.0
+# Every copy of FilmCheck offers it within a few hours (or straight away via
+# "Check for updates").
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - id: v
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: go build -ldflags "-s -w -X main.version=${{ steps.v.outputs.version }}" -o filmcheck.exe .
+      - name: Check the version is stamped in
+        shell: bash
+        run: ./filmcheck.exe -version | grep -q "${{ steps.v.outputs.version }}"
+      - name: Write version.json
+        shell: bash
+        run: |
+          SUM=$(sha256sum filmcheck.exe | cut -d' ' -f1)
+          python -c "import json,sys; print(json.dumps({'version': sys.argv[1], 'sha256': sys.argv[2], 'notes': open('release-notes.md', encoding='utf-8').read().strip()}))" "${{ steps.v.outputs.version }}" "$SUM" > version.json
+          cat version.json
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" filmcheck.exe version.json --title "FilmCheck ${{ steps.v.outputs.version }}" --notes-file release-notes.md
+
+  # Prove the in-app updater works: start an older build, press "Install
+  # update" through the app's own API, and check the new version takes over.
+  update-test:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Build an old version
+        run: |
+          mkdir app
+          go build -o app\filmcheck.exe -ldflags "-X main.version=0.0.1" .
+      - name: Update from inside the app
+        shell: pwsh
+        run: |
+          $want = "${{ needs.release.outputs.version }}"
+          Start-Process .\app\filmcheck.exe -WorkingDirectory app
+          Start-Sleep 6
+          $tok = (Get-Content "$env:LOCALAPPDATA\FilmCheck\session.json" | ConvertFrom-Json).Token
+          $h = @{ 'X-Token' = $tok }
+          $base = 'http://127.0.0.1:47615'
+          $st = Invoke-RestMethod "$base/api/state" -Headers $h
+          "Running $($st.version); latest offered: $($st.update.latest); available: $($st.update.available)"
+          if (-not $st.update.available) { throw "update not offered" }
+          Invoke-RestMethod "$base/api/update" -Method Post -Headers $h -ContentType 'application/json' -Body '{"What":"install"}'
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 2
+            try { $st = Invoke-RestMethod "$base/api/state" -Headers $h; "now $($st.version) [$($st.update.state)] $($st.update.message)"; if ($st.version -eq $want) { $ok = $true; break } } catch { "(restarting...)" }
+          }
+          if (-not $ok) { throw "app did not come back as version $want" }
+          & .\app\filmcheck.exe -version
+          Start-Sleep 3
+          if (Test-Path .\app\filmcheck.old.exe) { throw "old version was not cleaned up" }
+          "In-app update to $want worked."

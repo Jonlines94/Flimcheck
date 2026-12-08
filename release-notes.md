@@ -1,0 +1,2 @@
+- New: FilmCheck can now update itself. When a new version is out you'll see an "Install update" button.
+- Faster give-up when there's no internet, so scans aren't held up.

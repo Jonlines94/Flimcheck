@@ -4,7 +4,7 @@ Finds films on your NAS (or any folder) that are **in the wrong language**, are 
 
 ## Download
 
-**[⬇ Download filmcheck.exe](https://github.com/Jonlines94/Flimcheck/raw/main/download/filmcheck.exe)**
+**[⬇ Download filmcheck.exe](https://github.com/Jonlines94/Flimcheck/releases/latest/download/filmcheck.exe)**
 
 Then double-click it. If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway** (it appears because the program is new and unsigned).
 
@@ -13,6 +13,8 @@ FilmCheck opens in your web browser. The first time, it downloads the free FFmpe
 1. Click **Browse…** and pick your films folder, or paste a path like `\\NAS\Movies`.
 2. Click **Start scan**.
 3. Click the coloured boxes to see films in the wrong language, with missing content, or in poor quality. Each film has **Play**, **Show in folder** and **Mark as OK** buttons.
+
+FilmCheck updates itself: when a new version is out, it shows an **Install update** button.
 
 Reports are also saved to `Documents\FilmCheck Reports` (open the CSV in Excel). FilmCheck only reads your films; it never changes, moves or deletes anything.
 
@@ -26,4 +28,12 @@ Needs [Go](https://go.dev) 1.24 or newer:
 go build -ldflags "-s -w" -o filmcheck.exe .
 ```
 
-(From Linux or Mac, prefix with `GOOS=windows GOARCH=amd64`.) Every push is built and tested on Windows by GitHub Actions; the built exe is attached to each run.
+(From Linux or Mac, prefix with `GOOS=windows GOARCH=amd64`.) Every push is built and tested on Windows by GitHub Actions.
+
+## Publishing an update
+
+1. Describe the changes in `release-notes.md` (this is what users see in the app).
+2. Bump `version` in `main.go`.
+3. Tag and push: `git tag v2.2.0 && git push origin v2.2.0`
+
+The Release workflow builds `filmcheck.exe`, publishes it with its SHA-256 fingerprint, and then checks on Windows that an older copy updates itself to it through the app.

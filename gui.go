@@ -36,6 +36,8 @@ type App struct {
 	mu       sync.Mutex
 	token    string
 	tools    *Tools
+	updater  *Updater
+	restart  func(newExe string)
 	settings Options
 	ignored  map[string]bool
 
@@ -71,7 +73,7 @@ func saveJSON(name string, v any) {
 }
 
 func newApp(tools *Tools) *App {
-	a := &App{tools: tools, settings: defaultOptions(), ignored: map[string]bool{}}
+	a := &App{tools: tools, updater: NewUpdater(), settings: defaultOptions(), ignored: map[string]bool{}}
 	loadJSON("settings.json", &a.settings)
 	loadJSON("ignored.json", &a.ignored)
 	var tok struct{ Token string }
@@ -95,11 +97,16 @@ func newApp(tools *Tools) *App {
 	return a
 }
 
-func runGUI() int {
+func runGUI(afterUpdate bool) int {
 	tools := NewTools()
 	app := newApp(tools)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
+	for i := 0; err != nil && afterUpdate && i < 40; i++ {
+		// the previous version is still letting go of the port
+		time.Sleep(250 * time.Millisecond)
+		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", guiPort))
+	}
 	if err != nil {
 		// Probably already running: just show it again.
 		if alreadyRunning(app.token) {
@@ -137,10 +144,34 @@ func runGUI() int {
 	fmt.Println()
 
 	srv := &http.Server{Handler: app.routes(addr.Port)}
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		if err := openURL(u); err != nil {
-			fmt.Println("  (Couldn't open the browser automatically:", err, ")")
+	app.restart = func(newExe string) {
+		// Let go of the port, start the new version, then bow out.
+		// The open browser tab reconnects to the new version by itself.
+		fmt.Println("\n  Installing update - FilmCheck will restart in a new window...")
+		srv.Close()
+		if err := startDetached(newExe, "-after-update"); err != nil {
+			fmt.Println("  Couldn't restart automatically:", err)
+			fmt.Println("  Please close this window and open filmcheck.exe again.")
+			pause()
+		}
+		os.Exit(0)
+	}
+	if afterUpdate {
+		fmt.Printf("  Updated to version %s.\n\n", version)
+	} else {
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			if err := openURL(u); err != nil {
+				fmt.Println("  (Couldn't open the browser automatically:", err, ")")
+			}
+		}()
+	}
+	go func() { // check for updates now, then every 6 hours
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			app.updater.Check(ctx)
+			cancel()
+			time.Sleep(6 * time.Hour)
 		}
 	}()
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
@@ -269,6 +300,31 @@ func (a *App) routes(port int) http.Handler {
 		a.mu.Unlock()
 		return "ok", nil
 	})
+	api("/api/update", func(r *http.Request) (any, error) {
+		var req struct{ What string }
+		json.NewDecoder(r.Body).Decode(&req)
+		if req.What == "check" {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			if err := a.updater.Check(ctx); err != nil {
+				return nil, err
+			}
+			return a.updater.State(), nil
+		}
+		a.mu.Lock()
+		running := a.running
+		a.mu.Unlock()
+		if running {
+			return nil, fmt.Errorf("finish or stop the scan first, then install the update")
+		}
+		go func() {
+			if exe, err := a.updater.Install(); err == nil && a.restart != nil {
+				time.Sleep(700 * time.Millisecond) // let the page see "restarting"
+				a.restart(exe)
+			}
+		}()
+		return "ok", nil
+	})
 	api("/api/setup", func(r *http.Request) (any, error) {
 		var req struct{ What string }
 		json.NewDecoder(r.Body).Decode(&req)
@@ -303,6 +359,7 @@ func (a *App) apiState(r *http.Request) (any, error) {
 	}
 	return map[string]any{
 		"version":  version,
+		"update":   a.updater.State(),
 		"ffmpeg":   ff,
 		"whisper":  wh,
 		"settings": a.settings,

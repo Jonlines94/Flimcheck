@@ -123,3 +123,11 @@ func documentsDir() string {
 	}
 	return home
 }
+
+// startDetached starts a program in its own new console window.
+func startDetached(exe string, args ...string) error {
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000010} // CREATE_NEW_CONSOLE
+	return cmd.Start()
+}
