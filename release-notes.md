@@ -1,5 +1,10 @@
-- FilmCheck is now a standalone program with its own window - no web browser needed.
-- Choose the folder to check with the new "Choose folder…" button, type or paste a path such as \\NAS\Movies, or drag a folder onto filmcheck.exe. Recent folders are remembered.
-- FilmCheck can now update itself: when a new version is out you'll see an "Install update" button.
-- Opening FilmCheck a second time brings the existing window to the front.
-- Faster give-up when there's no internet, so scans aren't held up.
+- Far fewer false alarms:
+  - Film titles that contain language words (French Kiss, The Italian Job) are no longer flagged as the wrong language.
+  - Title words such as "Cam" and "Trailer" no longer trigger warnings.
+  - Films whose title is a year (1917, 2012) are now recognised correctly.
+- Extras, Featurettes and Subs folders that sit next to a film are skipped and are no longer reported as missing films.
+- Audio tagged en-US, pt_BR and similar is now understood.
+- Two-part films (CD1/CD2, Part 1) are no longer reported as too short.
+- Older films with mono sound are no longer reported as poor quality.
+- The quality check now reports low bitrate more accurately.
+- The "missing ending" checks are more reliable on large files.
