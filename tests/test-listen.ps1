@@ -41,3 +41,4 @@ $out = & $Exe -lang fre -listen -runtime=false -endings=false -quality=false -mi
 $out
 Check ($out -match 'tagged French but the audio is actually English') "wrong language caught despite a correct-looking label"
 "All listening checks passed."
+exit 0
