@@ -1,4 +1,3 @@
-- New: delete films straight from the results. Every film has a "Delete…" button.
-- It always asks first, and you choose: just the film file, or the film's whole folder (subtitles, posters and all).
-- On your computer's own drives, deleted films go to the Recycle Bin. On a NAS, Windows has no Recycle Bin, so the box warns you that the delete is permanent.
-- Only films from your scan can be deleted, and never the folder you scanned.
+- When an update is out, FilmCheck now pops up a box with an "Install update" button. You no longer have to scroll to the top to find it.
+- "Install update" is also next to "Check for updates" at the bottom of the window.
+- FilmCheck checks for updates every hour while it's open (it used to check every 6 hours).

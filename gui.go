@@ -161,12 +161,12 @@ func runGUI(afterUpdate bool, folder string) int {
 			logf("server stopped: %v", err)
 		}
 	}()
-	go func() { // check for updates now, then every 6 hours
+	go func() { // check for updates now, then every hour
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			app.updater.Check(ctx)
 			cancel()
-			time.Sleep(6 * time.Hour)
+			time.Sleep(time.Hour)
 		}
 	}()
 

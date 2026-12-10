@@ -76,6 +76,8 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 .actions{display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
 .empty{text-align:center;color:var(--mute);padding:40px}
 .hidden{display:none!important}
+#updBanner{position:sticky;top:10px;z-index:5;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+#updDlg .notes{white-space:pre-line;font-size:14px;color:var(--ink);background:var(--soft);border-radius:10px;padding:10px 12px;max-height:260px;overflow:auto;margin:10px 0 0}
 #updBanner .notes{white-space:pre-line;font-size:13px;color:var(--mute);margin-top:4px;max-height:120px;overflow:auto}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1e23;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:.95}
@@ -201,9 +203,10 @@ button.del:hover{background:var(--red-bg)}
   </section>
 </main>
 <footer style="max-width:1180px;margin:0 auto;padding:0 24px 30px;color:var(--mute);font-size:13px;display:flex;gap:12px;align-items:center">
-  <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span><span style="flex:1"></span><button class="small hidden" id="quit">Quit FilmCheck</button>
+  <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span><button class="small primary hidden" id="footInstall">Install update</button><span style="flex:1"></span><button class="small hidden" id="quit">Quit FilmCheck</button>
 </footer>
 <div class="toast" id="toast"></div>
+<div class="modal hidden" id="updDlg" role="dialog" aria-modal="true"><div class="box" id="updBox"></div></div>
 <div class="modal hidden" id="delDlg" role="dialog" aria-modal="true"><div class="box" id="delBox"></div></div>
 
 <script>
@@ -308,8 +311,26 @@ function updateFF(s){
   }
 }
 
+let poppedUpd = null;
+function showUpdDialog(u){
+  poppedUpd = u.latest;
+  $('updBox').innerHTML = `<h3>A new version of FilmCheck is ready</h3>
+    <div>You have version ${esc(u.current)}. Version <b>${esc(u.latest)}</b> is available.</div>
+    ${u.notes?`<div class="hint" style="margin-top:12px">What's new:</div><div class="notes">${esc(u.notes)}</div>`:''}
+    <div class="hint">Installing takes a few seconds. FilmCheck restarts by itself, and your settings and results are kept.</div>
+    <div class="btns"><button id="updDlgLater">Later</button><button class="primary" id="updDlgGo">Install update</button></div>`;
+  $('updDlg').classList.remove('hidden');
+  $('updDlgGo').focus();
+  $('updDlgLater').onclick = () => { dismissedUpd = u.latest; $('updDlg').classList.add('hidden'); updateUpd(lastState && lastState.update, lastState ? lastState.version : u.current); };
+  $('updDlgGo').onclick = () => { $('updDlg').classList.add('hidden'); window.scrollTo({top:0, behavior:'smooth'}); installUpdate(); };
+}
+$('footInstall').onclick = () => { window.scrollTo({top:0, behavior:'smooth'}); installUpdate(); };
 function updateUpd(u, ver){
   $('verText').textContent = 'FilmCheck ' + ver;
+  const canInstall = !!(u && u.available && u.state!=='downloading' && u.state!=='restarting');
+  $('footInstall').classList.toggle('hidden', !canInstall);
+  if (canInstall) $('footInstall').textContent = 'Install version ' + u.latest;
+  if (canInstall && poppedUpd !== u.latest && dismissedUpd !== u.latest && !running && $('delDlg').classList.contains('hidden')) showUpdDialog(u);
   const b = $('updBanner');
   if (!u) { b.classList.add('hidden'); return; }
   if (u.state==='downloading' || u.state==='restarting') {
@@ -336,7 +357,7 @@ async function installUpdate(){
   try { await api('/api/update', {What:'install'}); poll(); } catch(e){ toast(e.message); }
 }
 $('checkUpd').onclick = async () => {
-  $('updMsg').textContent = 'Checking…'; dismissedUpd = null;
+  $('updMsg').textContent = 'Checking…'; dismissedUpd = null; poppedUpd = null;
   try { const u = await api('/api/update', {What:'check'}); $('updMsg').textContent = u.available ? `Version ${u.latest} is available` : 'You have the latest version'; poll(); }
   catch(e){ $('updMsg').textContent = e.message; }
 };
@@ -410,7 +431,11 @@ $('list').addEventListener('click', async e => {
 function fmtSize(n){ if(n>=1e9) return (n/1e9).toFixed(1)+' GB'; if(n>=1e6) return Math.round(n/1e6)+' MB'; if(n>=1e3) return Math.round(n/1e3)+' KB'; return n+' bytes'; }
 function closeDelete(){ $('delDlg').classList.add('hidden'); $('delBox').innerHTML=''; }
 $('delDlg').addEventListener('click', e => { if (e.target.id==='delDlg') closeDelete(); });
-document.addEventListener('keydown', e => { if (e.key==='Escape' && !$('delDlg').classList.contains('hidden')) closeDelete(); });
+document.addEventListener('keydown', e => {
+  if (e.key!=='Escape') return;
+  if (!$('delDlg').classList.contains('hidden')) closeDelete();
+  else if (!$('updDlg').classList.contains('hidden')) $('updDlgLater').click();
+});
 async function askDelete(path, btn){
   if (running) { toast('Wait for the scan to finish (or stop it), then delete'); return; }
   btn.disabled = true;
