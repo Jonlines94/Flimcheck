@@ -50,3 +50,12 @@ func bringToFront()              {}
 func messageBox(title, text string) {
 	fmt.Println(title + ": " + text)
 }
+
+func canRecycle(p string) bool { return false }
+
+func removePath(p string, recycle bool) (bool, error) {
+	if st, err := os.Lstat(p); err == nil && st.IsDir() {
+		return false, os.RemoveAll(p)
+	}
+	return false, os.Remove(p)
+}

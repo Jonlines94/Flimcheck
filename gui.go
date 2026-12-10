@@ -54,6 +54,7 @@ type App struct {
 	started  time.Time
 	finished time.Time
 	folder   string
+	scanOpts Options
 	report   string
 	csv      string
 	errMsg   string
@@ -91,7 +92,7 @@ func newApp(tools *Tools) *App {
 	}
 	var last savedScan
 	if loadJSON("last-scan.json", &last) {
-		a.results, a.folder, a.finished = last.Results, last.Folder, last.Finished
+		a.results, a.folder, a.finished, a.scanOpts = last.Results, last.Folder, last.Finished, last.Options
 		a.report, a.csv = last.Report, last.CSV
 		a.prog = Progress{Phase: "done", Done: len(last.Results), Total: len(last.Results)}
 		if last.Stopped {
@@ -337,6 +338,44 @@ func (a *App) routes(port int) http.Handler {
 		a.mu.Unlock()
 		return "ok", nil
 	})
+	api("/api/delete", func(r *http.Request) (any, error) {
+		var req struct {
+			Path string
+			What string // "plan", "file" or "folder"
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		running, root, results := a.running, a.folder, a.results
+		a.mu.Unlock()
+		if running {
+			return nil, fmt.Errorf("wait for the scan to finish (or stop it), then delete")
+		}
+		if req.What == "plan" {
+			return planDelete(root, results, req.Path)
+		}
+		gone, recycled, err := doDelete(root, results, req.Path, req.What == "folder")
+		if err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		if !a.running && a.folder == root {
+			a.results = dropResults(a.results, gone)
+			for k := range a.ignored {
+				if k == gone || insideFolder(gone, k) {
+					delete(a.ignored, k)
+				}
+			}
+			saveJSON("ignored.json", a.ignored)
+			a.gen++
+			a.prog.Done, a.prog.Total = len(a.results), len(a.results)
+			saveJSON("last-scan.json", savedScan{Folder: a.folder, Finished: a.finished, Stopped: a.prog.Phase == "stopped",
+				Options: a.scanOpts, Results: a.results, Report: a.report, CSV: a.csv})
+		}
+		a.mu.Unlock()
+		return map[string]any{"deleted": gone, "recycled": recycled}, nil
+	})
 	api("/api/show", func(r *http.Request) (any, error) {
 		var req struct{ Folder string }
 		json.NewDecoder(r.Body).Decode(&req)
@@ -467,6 +506,7 @@ func (a *App) apiScan(r *http.Request) (any, error) {
 	a.errMsg = ""
 	a.report, a.csv = "", ""
 	a.folder = o.Folder
+	a.scanOpts = o
 	a.started = time.Now()
 	a.prog = Progress{Phase: "listing"}
 	saved := o

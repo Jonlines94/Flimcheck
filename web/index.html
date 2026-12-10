@@ -79,6 +79,20 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
 #updBanner .notes{white-space:pre-line;font-size:13px;color:var(--mute);margin-top:4px;max-height:120px;overflow:auto}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1e23;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:.95}
+button.danger{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button.danger:hover{filter:brightness(1.08);background:var(--red)}
+button.del{color:var(--red);border-color:#f3c2bc}
+button.del:hover{background:var(--red-bg)}
+.modal{position:fixed;inset:0;background:rgba(20,24,32,.45);display:grid;place-items:center;z-index:8;padding:20px}
+.modal .box{background:var(--card);border-radius:14px;max-width:560px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.modal h3{margin:0 0 14px;font-size:18px;word-break:break-word}
+.modal .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.modal .opt:has(input:checked){border-color:var(--accent);background:#f5f8ff}
+.modal .opt input{margin-top:3px;accent-color:var(--accent)}
+.modal .warnbox{border-radius:10px;padding:10px 12px;margin:12px 0 4px;font-size:14px}
+.modal .warnbox.perm{background:var(--red-bg);color:#8a1f14}
+.modal .warnbox.bin{background:var(--green-bg);color:#1f5c38}
+.modal .btns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 @media (max-width:900px){.checks,.tiles{grid-template-columns:1fr 1fr}.adv{grid-template-columns:1fr}}
 </style>
 </head>
@@ -190,6 +204,7 @@ details{margin-top:14px}summary{cursor:pointer;color:var(--mute)}
   <span id="verText">FilmCheck</span><button class="small" id="checkUpd">Check for updates</button><span id="updMsg"></span><span style="flex:1"></span><button class="small hidden" id="quit">Quit FilmCheck</button>
 </footer>
 <div class="toast" id="toast"></div>
+<div class="modal hidden" id="delDlg" role="dialog" aria-modal="true"><div class="box" id="delBox"></div></div>
 
 <script>
 const TOKEN = new URLSearchParams(location.search).get('t') || '';
@@ -368,7 +383,7 @@ function render(){
     const p = encodeURIComponent(r.path);
     parts.push(`<div class="film s${r.status}${ign?' ignored':''}">
       <div><div class="name">${esc(r.name)}</div><div class="where">${esc(r.folder)}</div>${issues?`<ul>${issues}</ul>`:''}${meta.length?`<div class="meta">${meta.join('<span>·</span>')}</div>`:''}</div>
-      <div class="actions">${r.isFile?`<button class="small" data-a="play" data-p="${p}">▶ Play</button>`:''}<button class="small" data-a="reveal" data-p="${p}">Show in folder</button>${r.status>0?`<button class="small" data-a="ignore" data-p="${p}">${ign?'Undo “OK”':'Mark as OK'}</button>`:''}</div>
+      <div class="actions">${r.isFile?`<button class="small" data-a="play" data-p="${p}">▶ Play</button>`:''}<button class="small" data-a="reveal" data-p="${p}">Show in folder</button>${r.status>0?`<button class="small" data-a="ignore" data-p="${p}">${ign?'Undo “OK”':'Mark as OK'}</button>`:''}<button class="small del" data-a="delete" data-p="${p}">🗑 Delete…</button></div>
     </div>`);
   }
   $('list').innerHTML = parts.join('') || `<div class="empty">${running ? 'Nothing found yet…' : (results.length ? 'Nothing matches. Click “Show all”.' : '')}</div>`;
@@ -382,6 +397,7 @@ $('list').addEventListener('click', async e => {
   try {
     if (b.dataset.a==='play') { await api('/api/open', {Path:path}); toast('Opening in your video player…'); }
     if (b.dataset.a==='reveal') { await api('/api/open', {Path:path, How:'reveal'}); }
+    if (b.dataset.a==='delete') { await askDelete(path, b); return; }
     if (b.dataset.a==='ignore') {
       const now = !ignored[path];
       await api('/api/ignore', {Path:path, Ignored:now});
@@ -390,6 +406,49 @@ $('list').addEventListener('click', async e => {
     }
   } catch(err){ toast(err.message); }
 });
+
+function fmtSize(n){ if(n>=1e9) return (n/1e9).toFixed(1)+' GB'; if(n>=1e6) return Math.round(n/1e6)+' MB'; if(n>=1e3) return Math.round(n/1e3)+' KB'; return n+' bytes'; }
+function closeDelete(){ $('delDlg').classList.add('hidden'); $('delBox').innerHTML=''; }
+$('delDlg').addEventListener('click', e => { if (e.target.id==='delDlg') closeDelete(); });
+document.addEventListener('keydown', e => { if (e.key==='Escape' && !$('delDlg').classList.contains('hidden')) closeDelete(); });
+async function askDelete(path, btn){
+  if (running) { toast('Wait for the scan to finish (or stop it), then delete'); return; }
+  btn.disabled = true;
+  let pl;
+  try { pl = await api('/api/delete', {Path:path, What:'plan'}); }
+  catch(e){ btn.disabled = false; toast(e.message); if (/already gone|isn't in the results/.test(e.message)) poll(); return; }
+  btn.disabled = false;
+  const useFolder = pl.folder && !(pl.otherFilms||[]).length;
+  const opts = [];
+  if (pl.fileOK) opts.push(`<label class="opt"><input type="radio" name="delWhat" value="file" ${useFolder?'':'checked'}><span><b>Just the film file</b> – ${fmtSize(pl.fileSize)}<br><span class="hint" style="margin:0">${esc(pl.name)}</span></span></label>`);
+  if (pl.folder) opts.push(`<label class="opt"><input type="radio" name="delWhat" value="folder" ${useFolder||!pl.fileOK?'checked':''}><span><b>The whole folder</b> – ${pl.folderFiles} file${pl.folderFiles===1?'':'s'}, ${fmtSize(pl.folderSize)}<br><span class="hint" style="margin:0">“${esc(pl.folderName)}” with everything in it (subtitles, posters, extras)</span>${(pl.otherFilms||[]).length?`<br><span style="color:var(--red);font-size:13px">Also deletes: ${pl.otherFilms.map(esc).join(', ')}</span>`:''}</span></label>`);
+  const note = !pl.folder && pl.noFolderWhy ? `<div class="hint">${esc(pl.noFolderWhy)}</div>` : '';
+  const warn = pl.recycle
+    ? `<div class="warnbox bin">It goes to the Recycle Bin, so you can get it back if you change your mind.</div>`
+    : `<div class="warnbox perm"><b>This can't be undone.</b> It's on your NAS (or a drive without a Recycle Bin), so it will be deleted for good. (If your NAS has its own recycle bin switched on for this shared folder, it'll be there.)</div>`;
+  $('delBox').innerHTML = `<h3>Delete “${esc(pl.folder && !pl.fileOK ? pl.folderName : pl.name)}”?</h3>${opts.join('')}${note}${warn}
+    <div class="btns"><button id="delCancel">Cancel</button><button class="danger" id="delGo">Delete</button></div>`;
+  $('delDlg').classList.remove('hidden');
+  $('delCancel').focus();
+  $('delCancel').onclick = closeDelete;
+  $('delGo').onclick = async () => {
+    const what = (document.querySelector('input[name=delWhat]:checked')||{}).value;
+    if (!what) return;
+    $('delGo').disabled = $('delCancel').disabled = true; $('delGo').textContent = 'Deleting…';
+    try {
+      const r = await api('/api/delete', {Path:path, What:what});
+      closeDelete();
+      results = results.filter(x => x.path!==r.deleted && !x.path.startsWith(r.deleted + (r.deleted.includes('\\')?'\\':'/')));
+      render();
+      toast(`Deleted “${r.deleted.split(/[\\/]/).pop()}”` + (r.recycled ? ' – it\'s in the Recycle Bin' : ''));
+      poll();
+    } catch(e){
+      $('delGo').disabled = $('delCancel').disabled = false; $('delGo').textContent = 'Delete';
+      if (e.message==='not deleted') { closeDelete(); toast('Not deleted'); return; }
+      toast(e.message);
+    }
+  };
+}
 
 async function poll(){
   clearTimeout(poll._t);

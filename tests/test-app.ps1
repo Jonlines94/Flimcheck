@@ -76,6 +76,28 @@ Api '/api/ignore' @{ Path = $french; Ignored = $true } | Out-Null
 Check ((State).ignored.$french -eq $true) "'Mark as OK' remembered"
 Api '/api/ignore' @{ Path = $french; Ignored = $false } | Out-Null
 
+# --- delete from the app ---
+$old = ($r | Where-Object { $_.name -like 'Old DVD Rip*' -and $_.isFile }).path
+$pl = Api '/api/delete' @{ Path = $old; What = 'plan' }
+Check ($pl.fileOK -and $pl.folder -eq (Split-Path $old) -and $pl.recycle) "Delete offers the file or its whole folder, to the Recycle Bin"
+$d = Invoke-RestMethod "$base/api/delete" -Method Post -Headers $h -ContentType 'application/json' -TimeoutSec 60 -Body (@{ Path = $old; What = 'file' } | ConvertTo-Json -Compress)
+Check ((-not (Test-Path -LiteralPath $old)) -and (Test-Path -LiteralPath (Split-Path $old)) -and $d.recycled) "film file deleted, its folder kept"
+$bin = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | Where-Object { $_.Name -like 'Old DVD Rip*' })
+Check ($bin.Count -ge 1) "deleted film is in the Recycle Bin"
+$st = State
+Check (-not ($st.results | Where-Object { $_.path -eq $old })) "deleted film gone from the results"
+$miss = ($st.results | Where-Object { $_.name -eq 'Missing (2020)' }).path
+$pl = Api '/api/delete' @{ Path = $miss; What = 'plan' }
+Check ((-not $pl.fileOK) -and $pl.folder -eq $miss -and $pl.folderFiles -eq 1) "folder with no film: offers the folder ($($pl.folderFiles) file)"
+Invoke-RestMethod "$base/api/delete" -Method Post -Headers $h -ContentType 'application/json' -TimeoutSec 60 -Body (@{ Path = $miss; What = 'folder' } | ConvertTo-Json -Compress) | Out-Null
+Check (-not (Test-Path -LiteralPath $miss)) "whole folder deleted"
+$refused = $false; try { Api '/api/delete' @{ Path = $Library; What = 'folder' } | Out-Null } catch { $refused = $true }
+Check ($refused -and (Test-Path $Library)) "won't delete the scanned folder itself"
+$refused = $false; try { Api '/api/delete' @{ Path = "$env:WINDIR\notepad.exe"; What = 'file' } | Out-Null } catch { $refused = $true }
+Check ($refused -and (Test-Path "$env:WINDIR\notepad.exe")) "won't delete anything that isn't in the results"
+$refused = $false; try { Api '/api/delete' @{ Path = $old; What = 'file' } | Out-Null } catch { $refused = $_.ErrorDetails.Message -like '*results*' }
+Check $refused "deleted film can't be deleted twice"
+
 # --- drag a folder onto filmcheck.exe while it's open: the window fills it in ---
 $drop = Join-Path $Library 'Good Film (2010)'
 $second = Start-Process $Exe -ArgumentList "`"$drop`"" -PassThru
@@ -91,6 +113,7 @@ $app = Start-Process $Exe -PassThru
 Start-Sleep 8
 $st = State
 Check ($st.count -gt 10) "last scan's results shown again after reopening ($($st.count))"
+Check (-not ($st.results | Where-Object { $_.path -eq $old -or $_.path -eq $miss })) "deleted films still gone after reopening"
 Check ($st.settings.folder -eq $drop) "last chosen folder remembered after reopening ($($st.settings.folder))"
 Stop-Process $app.Id
 "All app checks passed."
