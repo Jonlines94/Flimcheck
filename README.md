@@ -12,7 +12,7 @@ FilmCheck opens in its own window. The first time, it downloads the free FFmpeg 
 
 1. Click **Choose folder…** and pick your films folder, type or paste a path like `\\NAS\Movies`, or drag a folder onto `filmcheck.exe`.
 2. Click **Start scan**.
-3. Click the coloured boxes to see films in the wrong language, with missing content, or in poor quality. Each film has **Play**, **Show in folder** and **Mark as OK** buttons.
+3. Click the coloured boxes to see films in the wrong language, with missing content, or in poor quality. Each film has **Play**, **Show in folder**, **Mark as OK** and **Delete…** buttons. Delete asks first, and lets you remove just the film file or its whole folder. On a NAS, deleting is permanent (Windows has no Recycle Bin there).
 
 FilmCheck updates itself: when a new version is out, it shows an **Install update** button.
 

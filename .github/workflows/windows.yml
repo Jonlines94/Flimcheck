@@ -15,7 +15,7 @@ jobs:
         with:
           go-version: '1.24'
       - name: Unit tests
-        run: go test ./...
+        run: go test -v ./...
       - name: Build filmcheck.exe
         run: go build -ldflags "-s -w -H windowsgui" -o filmcheck.exe .
       - name: Version

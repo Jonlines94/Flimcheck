@@ -27,6 +27,8 @@ Click the coloured boxes to see each kind of problem:
                      recordings (CAM/TS), mono or low-quality sound
 Each film has buttons to Play it, Show it in its folder, or "Mark as OK"
 (for example, a foreign film you meant to keep) so it stops being counted.
+"Delete..." removes the film file, or its whole folder - it asks first.
+On a NAS this is permanent: Windows has no Recycle Bin for network drives.
 "Open report" and "Open in Excel" open the saved list. Reports are kept in
 Documents\FilmCheck Reports.
 

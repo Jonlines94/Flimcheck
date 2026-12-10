@@ -1,10 +1,4 @@
-- Far fewer false alarms:
-  - Film titles that contain language words (French Kiss, The Italian Job) are no longer flagged as the wrong language.
-  - Title words such as "Cam" and "Trailer" no longer trigger warnings.
-  - Films whose title is a year (1917, 2012) are now recognised correctly.
-- Extras, Featurettes and Subs folders that sit next to a film are skipped and are no longer reported as missing films.
-- Audio tagged en-US, pt_BR and similar is now understood.
-- Two-part films (CD1/CD2, Part 1) are no longer reported as too short.
-- Older films with mono sound are no longer reported as poor quality.
-- The quality check now reports low bitrate more accurately.
-- The "missing ending" checks are more reliable on large files.
+- New: delete films straight from the results. Every film has a "Delete…" button.
+- It always asks first, and you choose: just the film file, or the film's whole folder (subtitles, posters and all).
+- On your computer's own drives, deleted films go to the Recycle Bin. On a NAS, Windows has no Recycle Bin, so the box warns you that the delete is permanent.
+- Only films from your scan can be deleted, and never the folder you scanned.
